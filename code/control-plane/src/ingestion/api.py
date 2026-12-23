@@ -97,22 +97,12 @@ def create_app(
         if document.get("name") != path_name:
             raise InvalidSpec([f'name: must be "{path_name}"; names can\'t be changed after creation'])
 
-    # --- health, templates, schemas ------------------------------------------------------------------
+    # --- health --------------------------------------------------------------------------------------
 
     @app.get("/api/health")
     def health() -> Document:
         """Liveness check for Docker."""
         return {"status": "ok"}
-
-    @app.get("/api/templates")
-    def templates() -> Document:
-        """All source and sink templates, for the Web UI's forms."""
-        return {"sources": [t.body for t in registry.sources()], "sinks": [t.body for t in registry.sinks()]}
-
-    @app.get("/api/schemas/{name}")
-    def schema(name: str) -> Document:
-        """One JSON Schema (connection or ingestion-job), for the Web UI."""
-        return registry.schema(name)
 
     # --- saving: a file in pipelines/, plus a pull request in pull_request mode -----------------------
 
@@ -257,7 +247,7 @@ def create_app(
         """Checks the query against the connection's dialect: one read-only statement."""
         _, template = connection_template(request.connection)
         result = check_sql(request.query, str(template.body["dialect"]))
-        return {"ok": result.ok, "mode": result.mode, "issues": [asdict(i) for i in result.issues]}
+        return {"ok": result.ok, "issues": [asdict(i) for i in result.issues]}
 
     @app.post("/api/sql/preview")
     def preview(request: SqlRequest) -> Document:

@@ -6,6 +6,7 @@ import { createBrowserRouter, Link, Navigate } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { AppShell } from '@/components/layout/app-shell'
 import { ThemeProvider } from '@/components/theme-provider'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ConnectionsPage } from '@/pages/connections/connections-page'
@@ -16,17 +17,19 @@ const jobWizard = () => import('@/pages/jobs/job-wizard-page').then((m) => ({ Co
 const connectionForm = () =>
   import('@/pages/connections/connection-form-page').then((m) => ({ Component: m.ConnectionFormPage }))
 
+const loading = <Skeleton className="h-96 w-full" />
+
 const router = createBrowserRouter([
   {
     element: <AppShell />,
     children: [
       { index: true, element: <Navigate to="/jobs" replace /> },
       { path: 'jobs', element: <JobsPage /> },
-      { path: 'jobs/new', lazy: jobWizard },
-      { path: 'jobs/:name/edit', lazy: jobWizard },
+      { path: 'jobs/new', lazy: jobWizard, hydrateFallbackElement: loading },
+      { path: 'jobs/:name/edit', lazy: jobWizard, hydrateFallbackElement: loading },
       { path: 'connections', element: <ConnectionsPage /> },
-      { path: 'connections/new', lazy: connectionForm },
-      { path: 'connections/:name/edit', lazy: connectionForm },
+      { path: 'connections/new', lazy: connectionForm, hydrateFallbackElement: loading },
+      { path: 'connections/:name/edit', lazy: connectionForm, hydrateFallbackElement: loading },
       {
         path: '*',
         element: (

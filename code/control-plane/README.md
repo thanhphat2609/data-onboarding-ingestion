@@ -45,7 +45,6 @@ src/ingestion/
 | Method and path | Purpose |
 |---|---|
 | `GET /api/health` | Liveness |
-| `GET /api/templates`, `GET /api/schemas/{name}` | Templates and JSON Schemas |
 | `GET /api/connections`, `GET /api/connections/{name}` | Valid connection files; the list also holds the saves whose pull request is open, each with `pending: {number, url, branch}` |
 | `POST /api/connections`, `PUT /api/connections/{name}` | Create (409 if the file exists), update (name can't change) |
 | `POST /api/connections/{name}/test` | Test the parameters in the body, saved or not |

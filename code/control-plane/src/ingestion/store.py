@@ -22,6 +22,7 @@ import yaml
 
 from ingestion.settings import Settings
 from ingestion.specs import InvalidSpec, validate_connection, validate_job
+from ingestion.sql import check_sql
 from ingestion.templates import TemplateRegistry
 from ingestion.yamlio import load_yaml, to_yaml, write_atomic
 
@@ -211,4 +212,8 @@ class ConfigStore:
             except InvalidSpec as error:
                 raise InvalidSpec([f"connection {job['connection']} is invalid: {error}"]) from None
         validate_job(job, connection, self.registry)
+        assert connection is not None  # validate_job refuses a job without one
+        check = check_sql(job["source"]["query"], str(self.registry.source(connection["template"]).body["dialect"]))
+        if not check.ok:
+            raise InvalidSpec([f"source/query: {issue.message}" for issue in check.issues if issue.severity == "error"])
         return self._save(self.settings.jobs_dir, job, is_new, "Job", _JOB_KEYS, publish)

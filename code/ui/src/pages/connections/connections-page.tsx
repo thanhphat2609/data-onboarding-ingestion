@@ -1,6 +1,7 @@
 import { DatabaseIcon, PlusIcon } from 'lucide-react'
 import { Link } from 'react-router'
 import { useConnections, useJobs } from '@/api/hooks'
+import { LoadError } from '@/components/load-error'
 import { PageHeader } from '@/components/page-header'
 import { Dimmed, InactiveRow, StatusBadge } from '@/components/inactive-row'
 import { Badge } from '@/components/ui/badge'
@@ -12,7 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 export function ConnectionsPage() {
   const connections = useConnections()
   const jobs = useJobs()
-  const jobCount = (name: string) => jobs.data?.filter((s) => s.job.connection === name).length ?? 0
+  const jobCount = (name: string) => jobs.data?.filter((s) => s.job.connection === name).length ?? '–'
 
   return (
     <>
@@ -25,7 +26,8 @@ export function ConnectionsPage() {
           </Button>
         }
       />
-      <Card className="py-0">
+      {connections.isError && <LoadError what="connections" error={connections.error} onRetry={() => connections.refetch()} />}
+      {!connections.isLoadingError && <Card className="py-0">
         <Table>
           <TableHeader>
             <TableRow>
@@ -106,13 +108,13 @@ export function ConnectionsPage() {
               <TableRow>
                 <TableCell colSpan={6} className="py-12 text-center text-muted-foreground">
                   <DatabaseIcon className="mx-auto mb-2 size-6" />
-                  No connections yet.
+                  No connections yet. Start here: a job reads through a connection.
                 </TableCell>
               </TableRow>
             )}
           </TableBody>
         </Table>
-      </Card>
+      </Card>}
     </>
   )
 }

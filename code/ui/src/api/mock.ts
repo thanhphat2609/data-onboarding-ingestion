@@ -1,4 +1,4 @@
-// In-browser implementation of the Ingestion API, used until the FastAPI service exists.
+// In-browser implementation of the Ingestion API, for working on the UI without the API container.
 // State lives in localStorage, so it survives reloads but is private to each browser.
 
 import { checkSql, stripComments } from '@/lib/sql'
@@ -26,19 +26,15 @@ function daysAgo(n: number) {
   return d
 }
 
-function seed(): MockState {
-  // Like a new prod: nothing exists until it is created in the UI.
-  return { connections: [], jobs: [] }
-}
-
 function load(): MockState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (raw) return JSON.parse(raw) as MockState
   } catch {
-    // Storage unavailable or corrupt: start from the seed.
+    // Storage unavailable or corrupt: start empty.
   }
-  return seed()
+  // Like a new prod: nothing exists until it is created in the UI.
+  return { connections: [], jobs: [] }
 }
 
 let state = load()
@@ -150,8 +146,7 @@ export const mockApi: IngestionApi = {
 
   async validateSql(connection, query) {
     if (!state.connections.some((c) => c.name === connection)) notFound('Connection', connection)
-    const result = checkSql(query)
-    return delay({ ok: !result.issues.some((i) => i.severity === 'error'), mode: result.mode, issues: result.issues }, 250)
+    return delay(checkSql(query), 250)
   },
 
   async previewQuery(_connection, query) {

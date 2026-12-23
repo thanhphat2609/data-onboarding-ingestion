@@ -24,7 +24,8 @@ export interface JobDraft {
   rowCount: RowCountPolicy
   tolerancePct: string
   timeout: string
-  retries: string
+  /** Kept from an existing file; nothing applies it yet, so the form doesn't offer it. */
+  retries?: number
   parallelism: string
   name: string
   nameEdited: boolean
@@ -43,7 +44,7 @@ export const STEPS = [
 const STEP_FIELDS: string[][] = [
   ['connection', 'query', 'read.'],
   ['sink.'],
-  ['customSchedule', 'tolerancePct', 'timeout', 'retries', 'parallelism'],
+  ['customSchedule', 'tolerancePct', 'timeout', 'parallelism'],
   ['name', 'owner', 'tags'],
 ]
 
@@ -61,7 +62,6 @@ export function emptyDraft(): JobDraft {
     rowCount: 'exact',
     tolerancePct: '',
     timeout: '2h',
-    retries: '1',
     parallelism: '',
     name: '',
     nameEdited: false,
@@ -86,7 +86,7 @@ export function draftFromJob(job: IngestionJob, connectionTemplate: string): Job
     rowCount: job.verify?.row_count ?? 'exact',
     tolerancePct: job.verify?.tolerance_pct?.toString() ?? '',
     timeout: job.runtime?.timeout ?? '2h',
-    retries: job.runtime?.retries?.toString() ?? '1',
+    retries: job.runtime?.retries,
     parallelism: job.runtime?.parallelism?.toString() ?? '',
     name: job.name,
     nameEdited: true,
@@ -128,7 +128,7 @@ export function draftToJob(d: JobDraft): IngestionJob {
     runtime: {
       parallelism: d.parallelism ? Number(d.parallelism) : undefined,
       timeout: d.timeout === '2h' ? undefined : d.timeout,
-      retries: d.retries === '1' ? undefined : Number(d.retries),
+      retries: d.retries,
     },
     schedule: scheduleOf(d),
     tags: parseTags(d.tags),
@@ -152,7 +152,6 @@ export function draftErrors(d: JobDraft, existingNames: string[], isNew: boolean
     errors.tolerancePct = 'Between 0 and 100'
   }
   if (!/^[1-9][0-9]*(s|m|h)$/.test(d.timeout)) errors.timeout = 'For example 30m or 2h'
-  if (!/^[0-5]$/.test(d.retries)) errors.retries = 'Between 0 and 5'
   if (d.parallelism && !/^([1-9]|[1-5][0-9]|6[0-4])$/.test(d.parallelism)) errors.parallelism = 'Between 1 and 64'
 
   const name = nameError(effectiveName(d), existingNames, isNew)

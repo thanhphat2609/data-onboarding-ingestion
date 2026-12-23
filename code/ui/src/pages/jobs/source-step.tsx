@@ -4,6 +4,7 @@ import type { Connection, QueryPreview, SqlValidation } from '@/api/types'
 import { CodeEditor } from '@/components/code-editor'
 import { Field } from '@/components/field'
 import { ParamFields } from '@/components/param-fields'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -39,7 +40,7 @@ export function SourceStep(props: SourceStepProps) {
           <CardDescription>
             {template?.connector === 'kafka'
               ? "Flink SQL over the table landing: one row per API record, its JSON in the column payload (ADR-0015)."
-              : "One read-only SELECT in the source's own dialect. Joins and CTEs are allowed."}
+              : "SELECT the columns of one table or view. For a filter, a join or a renamed column, create a view in the source and select from it."}
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
@@ -76,8 +77,18 @@ export function SourceStep(props: SourceStepProps) {
             </div>
           </Field>
 
+          {template && template.connector !== 'jdbc' && (
+            <Alert>
+              <TriangleAlertIcon className="text-amber-500" />
+              <AlertTitle>API jobs can't finish yet</AlertTitle>
+              <AlertDescription>
+                The runner only reads databases so far. The job can be saved, but its runs fail after the fetch.
+              </AlertDescription>
+            </Alert>
+          )}
+
           <Field label="SQL" required error={errors.query}>
-            <CodeEditor language="sql" value={draft.query} onChange={(query) => update({ query })} minHeight="14rem" />
+            <CodeEditor label="SQL query" language="sql" dialect={template?.dialect} value={draft.query} onChange={(query) => update({ query })} minHeight="14rem" />
           </Field>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -90,7 +101,7 @@ export function SourceStep(props: SourceStepProps) {
             {validation && (
               <Badge variant={validation.ok ? 'secondary' : 'destructive'} className="ml-auto">
                 {validation.ok ? <CircleCheckIcon /> : <CircleAlertIcon />}
-                {validation.ok ? `Valid · ${validation.mode} mode` : 'Not valid'}
+                {validation.ok ? 'Valid' : 'Not valid'}
               </Badge>
             )}
           </div>
@@ -119,8 +130,9 @@ export function SourceStep(props: SourceStepProps) {
           <CardHeader>
             <CardTitle>Read options</CardTitle>
             <CardDescription>
-              Optional. A partition column splits the read into parallel ranges; without one the source is read with
-              parallelism 1.
+              {template.connector === 'jdbc'
+                ? 'Optional. For large tables: a partition column splits the read into ranges that are read at the same time.'
+                : 'Which records to ask the API for, and how to page through them.'}
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -167,7 +179,7 @@ function PreviewCard({ preview, error }: { preview: QueryPreview | null; error: 
                     <TableRow key={i}>
                       {row.map((value, j) => (
                         <TableCell key={j} className="font-mono text-xs">
-                          {String(value)}
+                          {value === null ? <span className="text-muted-foreground italic">NULL</span> : String(value)}
                         </TableCell>
                       ))}
                     </TableRow>

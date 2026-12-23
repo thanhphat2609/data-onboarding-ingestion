@@ -18,6 +18,7 @@ services:
       AIRFLOW_URL: ${AIRFLOW_PUBLIC_URL:-}
       FLINK_URL: ${FLINK_PUBLIC_URL:-}
       API_MODE: http
+      ENVIRONMENT: prod
     mem_limit: 64m
     restart: unless-stopped
 

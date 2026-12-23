@@ -1,4 +1,4 @@
-import { MSSQL, sql } from '@codemirror/lang-sql'
+import { MSSQL, MySQL, PostgreSQL, sql, StandardSQL } from '@codemirror/lang-sql'
 import { yaml } from '@codemirror/lang-yaml'
 import { Compartment, EditorState } from '@codemirror/state'
 import { oneDark } from '@codemirror/theme-one-dark'
@@ -7,10 +7,17 @@ import { cn } from 'cn'
 import { useEffect, useRef } from 'react'
 import { useTheme } from '@/components/theme-provider'
 
+// Keys are the `dialect` of the source templates.
+const DIALECTS = { tsql: MSSQL, mysql: MySQL, postgres: PostgreSQL }
+
 export interface CodeEditorProps {
+  /** Names the editor for screen readers. */
+  label: string
   value: string
   onChange?: (value: string) => void
   language: 'sql' | 'yaml'
+  /** `dialect` of the source template, for SQL highlighting. */
+  dialect?: string
   readOnly?: boolean
   minHeight?: string
   maxHeight?: string
@@ -18,9 +25,11 @@ export interface CodeEditorProps {
 }
 
 export default function CodeMirrorEditor({
+  label,
   value,
   onChange,
   language,
+  dialect,
   readOnly = false,
   minHeight = '12rem',
   maxHeight,
@@ -36,7 +45,7 @@ export default function CodeMirrorEditor({
     onChangeRef.current = onChange
   })
 
-  // The editor is created once per language/read-only combination; later value changes are dispatched.
+  // The editor is created once per language, dialect and read-only combination; later value changes are dispatched.
   useEffect(() => {
     const editor = new EditorView({
       parent: host.current!,
@@ -44,9 +53,10 @@ export default function CodeMirrorEditor({
         doc: value,
         extensions: [
           basicSetup,
-          language === 'sql' ? sql({ dialect: MSSQL, upperCaseKeywords: true }) : yaml(),
+          language === 'sql' ? sql({ dialect: DIALECTS[dialect as keyof typeof DIALECTS] ?? StandardSQL, upperCaseKeywords: true }) : yaml(),
           EditorState.readOnly.of(readOnly),
           EditorView.editable.of(!readOnly),
+          EditorView.contentAttributes.of({ 'aria-label': label }),
           themeSlot.current.of([]),
           EditorView.theme({
             '&': { fontSize: '13px', backgroundColor: 'transparent' },
@@ -63,7 +73,7 @@ export default function CodeMirrorEditor({
     view.current = editor
     return () => editor.destroy()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [language, readOnly])
+  }, [language, dialect, readOnly])
 
   useEffect(() => {
     const editor = view.current
@@ -74,7 +84,7 @@ export default function CodeMirrorEditor({
 
   useEffect(() => {
     view.current?.dispatch({ effects: themeSlot.current.reconfigure(resolvedTheme === 'dark' ? oneDark : []) })
-  }, [resolvedTheme, language, readOnly])
+  }, [resolvedTheme, language, dialect, readOnly])
 
   return (
     <div

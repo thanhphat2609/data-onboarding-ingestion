@@ -7,9 +7,11 @@ import { toastSaved } from '@/lib/saved-toast'
 import { api } from '@/api/client'
 import { useConnections, useJob, useJobs, useSaveJob } from '@/api/hooks'
 import type { Connection, IngestionJob, QueryPreview, SqlValidation } from '@/api/types'
+import { LoadError } from '@/components/load-error'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useUnsavedChanges } from '@/hooks/use-unsaved-changes'
 import { dagId } from '@/lib/naming'
 import {
   draftErrors,
@@ -30,7 +32,9 @@ export function JobWizardPage() {
   const job = useJob(name)
   const connections = useConnections()
   if ((name && job.isPending) || connections.isPending) return <Skeleton className="h-96 w-full" />
-  if (job.isError) return <p className="text-destructive">{job.error.message}</p>
+  if (job.isLoadingError) return <LoadError what={`job ${name}`} error={job.error} onRetry={() => job.refetch()} />
+  // Without the connections there is nothing to choose from, and an existing job would lose its template.
+  if (connections.isLoadingError) return <LoadError what="connections" error={connections.error} onRetry={() => connections.refetch()} />
   return <JobWizard key={name ?? 'new'} initial={job.data} connections={(connections.data ?? []).filter((c) => !c.pending)} />
 }
 
@@ -40,17 +44,19 @@ function JobWizard({ initial, connections }: { initial?: IngestionJob; connectio
   const jobs = useJobs()
   const saveMutation = useSaveJob()
 
-  const [draft, setDraft] = useState<JobDraft>(() => {
+  const [initialDraft] = useState<JobDraft>(() => {
     if (!initial) return emptyDraft()
     const template = connections.find((c) => c.name === initial.connection)?.template ?? ''
     return draftFromJob(initial, template)
   })
+  const [draft, setDraft] = useState(initialDraft)
+  const allowLeaving = useUnsavedChanges(draft !== initialDraft)
   const [step, setStep] = useState(0)
   const [reached, setReached] = useState(isNew ? 0 : STEPS.length - 1)
   const [showErrors, setShowErrors] = useState(false)
 
-  // Validation and preview belong to the exact query text they were run on.
-  const [validation, setValidation] = useState<{ query: string; result: SqlValidation } | null>(null)
+  // Validation and preview belong to the exact query and connection they were run on: `update` forgets them.
+  const [validation, setValidation] = useState<SqlValidation | null>(null)
   const [validating, setValidating] = useState(false)
   const [preview, setPreview] = useState<QueryPreview | null>(null)
   const [previewing, setPreviewing] = useState(false)
@@ -59,16 +65,22 @@ function JobWizard({ initial, connections }: { initial?: IngestionJob; connectio
   const job = useMemo(() => draftToJob(draft), [draft])
   const existingNames = jobs.data?.map((s) => s.job.name) ?? []
   const errors = draftErrors(draft, existingNames, isNew)
-  const currentValidation = validation?.query === draft.query ? validation.result : null
   const visibleErrors = showErrors ? errors : {}
 
-  const update = (patch: Partial<JobDraft>) => setDraft((d) => ({ ...d, ...patch }))
+  const update = (patch: Partial<JobDraft>) => {
+    setDraft((d) => ({ ...d, ...patch }))
+    if ('query' in patch || 'connection' in patch) {
+      setValidation(null)
+      setPreview(null)
+      setPreviewError(null)
+    }
+  }
 
   const validate = async (): Promise<SqlValidation | null> => {
     setValidating(true)
     try {
       const result = await api.validateSql(draft.connection, draft.query)
-      setValidation({ query: draft.query, result })
+      setValidation(result)
       return result
     } catch (e) {
       toast.error('Validation failed', { description: (e as Error).message })
@@ -82,7 +94,7 @@ function JobWizard({ initial, connections }: { initial?: IngestionJob; connectio
     setPreviewing(true)
     setPreviewError(null)
     try {
-      const checked = currentValidation ?? (await validate())
+      const checked = validation ?? (await validate())
       if (!checked?.ok) return
       setPreview(await api.previewQuery(draft.connection, draft.query))
     } catch (e) {
@@ -96,7 +108,7 @@ function JobWizard({ initial, connections }: { initial?: IngestionJob; connectio
     setShowErrors(true)
     if (stepHasErrors(errors, step)) return
     if (step === 0) {
-      const checked = currentValidation ?? (await validate())
+      const checked = validation ?? (await validate())
       if (!checked?.ok) return
     }
     setShowErrors(false)
@@ -104,11 +116,17 @@ function JobWizard({ initial, connections }: { initial?: IngestionJob; connectio
     setReached((r) => Math.max(r, step + 1))
   }
 
-  const save = () => {
+  const save = async () => {
     setShowErrors(true)
     const firstInvalid = STEPS.findIndex((_, i) => stepHasErrors(errors, i))
     if (firstInvalid >= 0) {
       setStep(firstInvalid)
+      return
+    }
+    // An existing job opens with every step reachable, so its query may not have been checked yet.
+    const checked = validation ?? (await validate())
+    if (!checked?.ok) {
+      setStep(0)
       return
     }
     saveMutation.mutate(
@@ -116,6 +134,7 @@ function JobWizard({ initial, connections }: { initial?: IngestionJob; connectio
       {
         onSuccess: (saved) => {
           toastSaved(`job ${job.name}`, saved.pullRequest, `Airflow DAG ${dagId(job.name)} appears after the merge`)
+          allowLeaving()
           navigate('/jobs')
         },
         onError: (e) => toast.error('Could not save', { description: e.message }),
@@ -171,7 +190,7 @@ function JobWizard({ initial, connections }: { initial?: IngestionJob; connectio
           update={update}
           errors={visibleErrors}
           connections={connections}
-          validation={currentValidation}
+          validation={validation}
           validating={validating}
           onValidate={validate}
           preview={preview}
@@ -189,8 +208,8 @@ function JobWizard({ initial, connections }: { initial?: IngestionJob; connectio
           <ChevronLeftIcon /> {step === 0 ? 'Cancel' : 'Back'}
         </Button>
         {last ? (
-          <Button onClick={save} disabled={saveMutation.isPending}>
-            <SaveIcon /> Save job
+          <Button onClick={save} disabled={saveMutation.isPending || validating}>
+            <SaveIcon /> {saveMutation.isPending ? 'Saving…' : 'Save job'}
           </Button>
         ) : (
           <Button onClick={next} disabled={validating}>

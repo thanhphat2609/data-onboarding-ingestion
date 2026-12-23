@@ -60,7 +60,6 @@ export interface ConnectionTestResult {
 
 export interface SqlValidation {
   ok: boolean
-  mode: 'table' | 'query'
   issues: { severity: 'error' | 'warning'; message: string }[]
 }
 

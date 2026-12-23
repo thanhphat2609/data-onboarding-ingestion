@@ -1,4 +1,4 @@
-"""SQL Server: the client behind Test connection and the query preview."""
+"""SQL Server: the client behind Test connection, the query preview and the row count."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from ingestion.sources.base import (
     Preview,
     SourceError,
     TestResult,
+    count_statement,
     elapsed_ms,
     json_value,
     preview_statement,
@@ -43,7 +44,7 @@ class SqlServerClient:
         self.template = template
         self._connect_fn = connect
 
-    def _connect(self) -> Any:
+    def _connect(self, timeout_s: int = QUERY_TIMEOUT_S) -> Any:
         """Opens a read-only pymssql connection with timeouts; SourceError with a readable message."""
         p = self.params
         password = resolve_password(p)
@@ -55,7 +56,7 @@ class SqlServerClient:
                 password=password,
                 database=str(p["database"]),
                 login_timeout=LOGIN_TIMEOUT_S,
-                timeout=QUERY_TIMEOUT_S,
+                timeout=timeout_s,
                 # FreeTDS encrypts with "require" but doesn't verify the certificate; the JDBC driver used for runs
                 # honours trust_server_certificate.
                 encryption="require" if p["encrypt"] else "request",
@@ -115,3 +116,16 @@ class SqlServerClient:
         finally:
             conn.close()
         return Preview(columns, rows)
+
+    def count(self, query: str, timeout_s: int) -> int:
+        """How many rows the query returns now."""
+        statement = count_statement(self.template, query)
+        conn = self._connect(timeout_s)
+        try:
+            cursor = conn.cursor()
+            cursor.execute(statement)
+            return int(cursor.fetchone()[0])
+        except pymssql.Error as error:
+            raise SourceError(_sqlserver_message(error)) from None
+        finally:
+            conn.close()

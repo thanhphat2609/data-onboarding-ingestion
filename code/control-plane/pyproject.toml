@@ -41,7 +41,7 @@ min_confidence = 60
 ignore_decorators = ["@app.*"]  # FastAPI routes and exception handlers
 ignore_names = [
   "create_app",  # uvicorn factory
-  "landing_table_sql", "fetch_to_landing", "KafkaLanding", "start_offset", "end_offset",  # the DAG factory
+  "landing_table_sql", "fetch_to_landing", "KafkaLanding", "start_offset", "end_offset", "count",  # the DAG factory
   "indentless", "check_hostname", "verify_mode",  # overrides of PyYAML and ssl
 ]
 

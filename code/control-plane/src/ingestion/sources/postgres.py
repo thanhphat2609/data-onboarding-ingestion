@@ -1,4 +1,4 @@
-"""PostgreSQL: the client behind Test connection and the query preview."""
+"""PostgreSQL: the client behind Test connection, the query preview and the row count."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from ingestion.sources.base import (
     Preview,
     SourceError,
     TestResult,
+    count_statement,
     elapsed_ms,
     json_value,
     preview_statement,
@@ -40,7 +41,7 @@ class PostgresClient:
         self.template = template
         self._connect_fn = connect
 
-    def _connect(self) -> Any:
+    def _connect(self, timeout_s: int = QUERY_TIMEOUT_S) -> Any:
         """Opens a psycopg connection with timeouts and the connection's sslmode."""
         p = self.params
         options: dict[str, Any] = {
@@ -53,7 +54,7 @@ class PostgresClient:
             "connect_timeout": LOGIN_TIMEOUT_S,
             "application_name": "ingestion-api",
             # Read-only sessions and a statement timeout, whatever the role allows.
-            "options": f"-c default_transaction_read_only=on -c statement_timeout={QUERY_TIMEOUT_S * 1000}",
+            "options": f"-c default_transaction_read_only=on -c statement_timeout={timeout_s * 1000}",
             "autocommit": True,
         }
         if p["sslmode"] in ("verify-ca", "verify-full"):
@@ -103,3 +104,16 @@ class PostgresClient:
         finally:
             conn.close()
         return Preview(columns, rows)
+
+    def count(self, query: str, timeout_s: int) -> int:
+        """How many rows the query returns now."""
+        statement = count_statement(self.template, query)
+        conn = self._connect(timeout_s)
+        try:
+            cursor = conn.cursor()
+            cursor.execute(statement)
+            return int(cursor.fetchone()[0])
+        except psycopg.Error as error:
+            raise SourceError(_postgres_message(error)) from None
+        finally:
+            conn.close()

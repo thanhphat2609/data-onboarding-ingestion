@@ -30,7 +30,7 @@ class Plan:
     run_id: str
     ingest_date: str
     ingested_at: str  # UTC, "YYYY-MM-DD HH:MM:SS.mmm"
-    dialect: str  # postgres, mysql, sqlserver
+    dialect: str  # the source template's: postgres, mysql, tsql
     driver: str
     jdbc_url: str
     username: str
@@ -41,7 +41,7 @@ class Plan:
     partition_num: int
     parallelism: int | None
     compression: str
-    staging_uri: str  # where the run writes: _staging/<run_id> (staging) or the table path (final)
+    staging_uri: str  # where the run writes: _staging/<job>/<run_id> (staging) or the table path (final)
     overwrite: bool = False  # final target: INSERT OVERWRITE replaces the ingest_date partition, so a rerun is safe
 
 
@@ -140,7 +140,7 @@ def build_plan(
     if target not in ("staging", "final"):
         raise SpecError(f'target "{target}" must be staging or final')
     if target == "final":
-        # Straight to the table path; the partition is replaced, not appended to (no publish step yet, ADR-0004).
+        # Straight to the table path; the partition is replaced, not appended to (ADR-0019).
         root = (
             f"{output_root.rstrip('/')}/parquet/{sink_params['path']}"
             if output_root
@@ -148,9 +148,9 @@ def build_plan(
         )
         staging_uri = root
     elif output_root:
-        staging_uri = f"{output_root.rstrip('/')}/_staging/{run_id}"
+        staging_uri = f"{output_root.rstrip('/')}/_staging/{job['name']}/{run_id}"
     else:
-        staging_uri = render(sink["staging_uri"], {**sink_params, "run_id": run_id})
+        staging_uri = render(sink["staging_uri"], {**sink_params, "job": job["name"], "run_id": run_id})
 
     moment = now or dt.datetime.now(dt.UTC)
     partition_column = read.get("partition_column") or None

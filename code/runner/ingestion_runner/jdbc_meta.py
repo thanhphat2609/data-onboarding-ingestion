@@ -16,7 +16,8 @@ from ingestion_runner.plan import Plan
 from ingestion_runner.types import flink_type
 
 IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-QUOTES = {"postgres": '"{}"', "sqlserver": "[{}]", "mysql": "`{}`"}
+# By the `dialect` of the source templates: SQL Server's is "tsql".
+QUOTES = {"postgres": '"{}"', "tsql": "[{}]", "mysql": "`{}`"}
 
 
 def _connect(plan: Plan) -> Any:

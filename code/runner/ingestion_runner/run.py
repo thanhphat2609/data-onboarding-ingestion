@@ -32,7 +32,7 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
         "--target",
         choices=["staging", "final"],
         default="staging",
-        help="staging: _staging/<run_id>/ (Phase 5 publishes it); final: the table path, replacing the partition",
+        help="staging: _staging/<job>/<run_id>/, published by Airflow; final: the table path, replacing the partition",
     )
     parser.add_argument("--no-wait", action="store_true", help="return once the job is submitted")
     return parser.parse_args(argv)

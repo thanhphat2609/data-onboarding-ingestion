@@ -214,3 +214,32 @@ def test_a_job_that_skips_the_row_check_is_not_counted(pipelines: Path, monkeypa
     plan = plan_for(pipelines)
     assert plan.count_sql is None
     assert jdbc_meta.count(plan) is None
+
+
+@pytest.mark.parametrize(
+    ("read", "limits", "expected"),
+    [
+        ({"partition_column": "order_id"}, {}, (4, 4)),
+        ({"partition_column": "order_id", "partition_num": 8}, {}, (8, 8)),
+        ({"partition_column": "order_id"}, {"max_partition_num": 2}, (2, 2)),
+        ({"partition_num": 8}, {}, (1, 1)),
+    ],
+)
+def test_the_ranges_of_a_partitioned_read_run_at_the_same_time(
+    pipelines: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    read: dict[str, object],
+    limits: dict[str, int],
+    expected: tuple[int, int],
+) -> None:
+    """Without ``runtime.parallelism`` the ranges used to run one after the other."""
+    monkeypatch.setenv("SHOP_MYSQL_RO_PASSWORD", "x")
+    job = pipelines / "jobs" / "shop-orders-daily.yaml"
+    document = yaml.safe_load(job.read_text(encoding="utf-8"))
+    document["source"]["read"] = read
+    del document["runtime"]
+    write(job, document)
+    connection = pipelines / "connections" / "shop-mysql-connection.yaml"
+    write(connection, {**yaml.safe_load(connection.read_text(encoding="utf-8")), "limits": limits})
+    plan = plan_for(pipelines)
+    assert (plan.partition_num, plan.parallelism) == expected

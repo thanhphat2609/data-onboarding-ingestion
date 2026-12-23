@@ -40,7 +40,7 @@ class Plan:
     fetch_size: int
     partition_column: str | None
     partition_num: int
-    parallelism: int | None
+    parallelism: int
     compression: str
     staging_uri: str  # where the run writes: _staging/<job>/<run_id>
     table_uri: str  # where the publish step moves it
@@ -148,6 +148,9 @@ def build_plan(
     skip_count = (job.get("verify") or {}).get("row_count") == "skip"
     moment = now or dt.datetime.now(dt.UTC)
     partition_column = read.get("partition_column") or None
+    # Each range is one connection to the source, so the connection's cap also holds for the template's default.
+    limit = (connection.get("limits") or {}).get("max_partition_num") or int(read["partition_num"])
+    partition_num = min(int(read["partition_num"]), limit) if partition_column else 1
     return Plan(
         job_name=job["name"],
         run_id=run_id,
@@ -162,8 +165,8 @@ def build_plan(
         count_sql=None if skip_count else render(source["preflight"]["count"], {"query": query}),
         fetch_size=int(read["fetch_size"]),
         partition_column=partition_column,
-        partition_num=int(read["partition_num"]) if partition_column else 1,
-        parallelism=(job.get("runtime") or {}).get("parallelism"),
+        partition_num=partition_num,
+        parallelism=(job.get("runtime") or {}).get("parallelism") or partition_num,
         compression=str(sink_params["compression"]).upper(),
         staging_uri=staging_uri,
         table_uri=table_uri,

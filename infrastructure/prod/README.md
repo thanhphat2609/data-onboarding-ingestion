@@ -52,6 +52,7 @@ App settings (written into the files on the VMs):
 |---|---|---|
 | `ORCHESTRATION_GITHUB_TOKEN` | yes | Fine-grained token limited to data-onboarding-orchestration, Contents and Pull requests (read and write): the Ingestion API opens a pull request there for every save. Create it under your GitHub account → Settings → Developer settings; renew it before it expires |
 | `CRM_SQLSERVER_RO_PASSWORD`, `SALES_POSTGRES_RO_PASSWORD`, `SHOP_MYSQL_RO_PASSWORD` | yes | Source passwords for `env://` references (`vm1/sources.env`). Every key of [vm1/sources.env.example](vm1/sources.env.example) is required: a new connection with a new `env://` reference adds a line there and a secret here. For the demo sources they equal `DEMO_SOURCES_PASSWORD` of [demo-sources.yml](demo-sources.yml) |
+| `UI_PASSWORD` | recommended | Password of the Web UI and its API, asked by the browser (user `UI_USER`, default `admin`); one login for everyone. Empty = no login. Without TLS it crosses the network readable, so keep the firewall rule below and don't reuse a password |
 
 ### Variables (same page → Variables tab → New repository variable)
 
@@ -64,7 +65,7 @@ App settings (written into the files on the VMs):
 | `FLINK_TASKMANAGER_ADDRESS` | `10.0.0.5` | **Required.** Address of VM 2 as seen from VM 1 |
 | `ADLS_STORAGE_ACCOUNT` | `<storage-account>` | **Required.** The ADLS Gen2 account (hierarchical namespace on; **soft delete, versioning, change feed and point-in-time restore off**, see ADR-0019). Jobs set the same name as the sink's `storage_account` |
 | `ORCHESTRATION_REPOSITORY`, `ORCHESTRATION_BASE_BRANCH` | | Optional; empty = `thanhphat2609/data-onboarding-orchestration` and `main` |
-| `UI_PORT`, `AIRFLOW_PUBLIC_URL`, `FLINK_PUBLIC_URL`, `JOBMANAGER_MEMORY`, `TASKMANAGER_SLOTS`, `TASKMANAGER_MEMORY` | | Optional; empty = the default in the Compose files |
+| `UI_PORT`, `UI_USER`, `AIRFLOW_PUBLIC_URL`, `FLINK_PUBLIC_URL`, `JOBMANAGER_MEMORY`, `TASKMANAGER_SLOTS`, `TASKMANAGER_MEMORY` | | Optional; empty = the default in the Compose files |
 
 Variables are not secret: they show in the logs. Anything secret goes in Secrets.
 
@@ -101,5 +102,5 @@ If the VMs can't accept SSH from the internet, run a self-hosted GitHub runner o
 
 - The Web UI opens a pull request per save ([ADR-0017](../../docs/adr/0017-ui-opens-pull-requests-on-orchestration.md)); verify it on VM 1 once the VMs exist.
 - **New connection with a new password** (ADR-0014): its pull request adds `NAME=` to `vm1/sources.env.example`; add the secret `NAME` here, merge, then run **Actions → Deploy** once. Until Key Vault (`kv://`) replaces this step.
-- TLS and Entra ID SSO in front of the UI; Airflow keeps one admin user until then.
+- TLS and Entra ID SSO in front of the UI (postponed: cost); until then `UI_PASSWORD` and the firewall. Airflow keeps one admin user until then.
 - ADLS identity for the TaskManagers and `kv://` secrets.

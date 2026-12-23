@@ -92,3 +92,12 @@ jobs:
           done
       - name: Build every image (not pushed)
         run: docker compose -f infrastructure/non-prod/docker-compose.yml build
+      - name: Web UI asks for its password
+        run: |
+          docker run -d --name ui -p 8088:80 -e UI_PASSWORD='ci dummy $1' ingestion-ui:dev
+          status() { curl -s -o /dev/null -w '%{http_code}' --retry 5 --retry-all-errors "$@"; }
+          for path in / /config.js /api/jobs; do
+            [[ "$(status localhost:8088$path)" == 401 ]] || { echo "::error::$path is open"; exit 1; }
+          done
+          [[ "$(status -u 'admin:wrong' localhost:8088/)" == 401 ]]
+          [[ "$(status -u 'admin:ci dummy $1' localhost:8088/config.js)" == 200 ]]

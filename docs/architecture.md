@@ -140,7 +140,7 @@ A standalone session cluster ([ADR-0007](adr/0007-flink-standalone-session-clust
 - The runner resolves references when it builds the job graph. Secret values never appear in program arguments, the Flink web UI or Airflow logs.
 - Every source connection uses a dedicated **read-only** database principal. This is the primary security control; SQL validation is a second layer.
 - ADLS Gen2 access: a service principal from Codespaces secrets in non-prod; managed identity in prod (to be confirmed). The prototype uses the account key in the Flink configuration of both VMs, and needs an account with soft delete off ([ADR-0019](adr/0019-runner-on-the-prototype-cluster.md)).
-- UI sign-in with Entra ID SSO before the prod UI is exposed (Phase 6).
+- UI sign-in: one shared login (`UI_PASSWORD`, HTTP basic auth in nginx, covers the API too) plus the firewall. Entra ID SSO (Phase 6) is postponed because of its cost.
 
 ### 3.8 Observability
 

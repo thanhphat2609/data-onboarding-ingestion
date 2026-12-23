@@ -71,7 +71,6 @@ read_params:
   fetch_size:       { type: int, default: 10000, min: 100, max: 100000 }
   partition_column: { type: string, description: "Numeric or date output column" }
   partition_num:    { type: int, default: 4, min: 1, max: 32 }
-  snapshot_column:  { type: string, description: "Adds <column> <= run_ts" }
 
 preflight:
   preview: "SELECT TOP ({{ limit }}) * FROM ({{ query }}) AS q"
@@ -126,7 +125,6 @@ read_params:
   auto_commit:      { type: bool, default: false, description: "Must be false for fetch_size to stream" }
   partition_column: { type: string }
   partition_num:    { type: int, default: 4, min: 1, max: 32 }
-  snapshot_column:  { type: string }
 
 preflight:
   preview: "SELECT * FROM ({{ query }}) AS q LIMIT {{ limit }}"
@@ -290,8 +288,8 @@ One onboarded source. Created by the DE team through the UI or a pull request.
 | `owner` | yes | Team responsible for the connection |
 | `params` | yes | Values for the template's `connection_params` |
 | `limits.max_concurrent_runs` | no | Default `2`; becomes the size of the Airflow pool `conn__<name>` |
-| `limits.max_partition_num` | no | Caps `read.partition_num` for every job on this connection |
-| `limits.run_window` | no | Allowed local time window, for example `"19:00-06:00"` |
+| `limits.max_partition_num` | no | Caps `read.partition_num`, so the connections one job opens at the same time, for every job on this connection |
+| `limits.run_window` | no | Allowed local time window, for example `"19:00-06:00"`. **Not applied yet**, so the Web UI doesn't offer it |
 | `access.groups` | no | Entra ID groups allowed to create jobs on this connection (enforced once SSO exists, Phase 6) |
 
 ```yaml
@@ -307,7 +305,6 @@ params:
 limits:
   max_concurrent_runs: 2
   max_partition_num: 8
-  run_window: "19:00-06:00"
 access:
   groups: [data-team, analytics]
 ```
@@ -322,15 +319,15 @@ access:
 | `name` | yes | Immutable; DAG id is `ingest__<name>`. Recommended pattern `<system>-<dataset>-<frequency>` |
 | `owner` | yes | Team or person accountable for the job |
 | `connection` | yes | `Connection` name |
-| `source.query` | yes | Read-only SQL in the connection's dialect; for API sources Flink SQL over the table `landing` |
+| `source.query` | yes | `SELECT <columns or *> FROM <table or view>`: the only form the runner reads from a database so far ([ADR-0010](adr/0010-pyflink-runner.md)); a save with anything else is refused. Put filters, joins and expressions in a view on the source. For API sources: Flink SQL over the table `landing` |
 | `source.read` | no | Overrides for the template's `read_params` |
 | `sink.template` | yes | `<sink-template>@<version>` |
 | `sink.params` | yes | Values for the sink template's `params` |
 | `verify.row_count` | no | `exact` (default), `tolerance`, or `skip` |
 | `verify.tolerance_pct` | with `tolerance` | Allowed relative difference, for example `0.1` |
-| `runtime.parallelism` | no | Default derived from `partition_num`; capped by the free task slots of the session cluster |
+| `runtime.parallelism` | no | Default: `partition_num` when there is a `partition_column`, otherwise 1. More tasks than free slots wait their turn |
 | `runtime.timeout` | no | Default `2h` |
-| `runtime.retries` | no | Default `1` |
+| `runtime.retries` | no | **Not applied yet**, so the Web UI doesn't offer it: a failed run is repeated by clearing it in Airflow |
 | `schedule` | no | Cron expression or Airflow preset (`@daily`); becomes the DAG schedule. Omitted: manual runs only |
 | `tags` | no | Free-form labels; added to the DAG tags |
 
@@ -347,7 +344,7 @@ The DAG factory turns each job into one DAG ([ADR-0008](adr/0008-airflow-dag-per
 | connection template | Tag `source:<template>` |
 | `tags` | DAG tags, plus `ingestion` |
 | `fetch` in the connection's source template | A `fetch` task before `submit` (`rest_api`: API → Redpanda) |
-| `runtime.retries`, `runtime.timeout` | Whole-run retries and timeout |
+| `runtime.timeout` | `wait` cancels the Flink job after it |
 | `sink` | Outlet `Asset(<table root URI>)` on the `publish` task, for downstream DAGs |
 
 Every DAG uses `max_active_runs=1` and `catchup=False`.
@@ -379,7 +376,6 @@ verify:
   row_count: exact
 runtime:
   timeout: 1h
-  retries: 1
 schedule: "0 2 * * *"
 tags: [crm, daily]
 ```

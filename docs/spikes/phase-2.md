@@ -27,7 +27,7 @@ Each spike records what was run, the outcome (works / works with changes / fails
 | 3 | PostgreSQL → Parquet, partitioned scan, `scan.auto-commit=false` | | |
 | 4 | MySQL → Parquet, partitioned scan, `useCursorFetch=true` | | |
 | 5 | Query mode: `(<query>) AS q` with JOIN + CTE on SQL Server, PostgreSQL, MySQL | | Fallback if rejected: Java `JdbcSource` through the PyFlink gateway |
-| 6 | PyFlink through REST with `PythonDriver` (`submit_rest.py`) | | Feeds [ADR-0010](../adr/0010-pyflink-runner.md) |
+| 6 | PyFlink through REST with `PythonDriver` | ✅ Works: it is how Airflow starts the runner | Feeds [ADR-0010](../adr/0010-pyflink-runner.md) |
 | 7 | Keeping the password out of the job plan | | Runner requirement (architecture §3.7) |
 | 8 | Parquet to ADLS Gen2 with `abfss://` | | Blocked: storage account and credentials |
 | 9 | BigQuery source from PyFlink SQL DDL (table read, materialized query) | | Blocked: BigQuery project and service account |

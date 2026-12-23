@@ -1,4 +1,5 @@
 import { ActivityIcon, DatabaseIcon, ExternalLinkIcon, WindIcon, WorkflowIcon } from 'lucide-react'
+import { cn } from 'cn'
 import { NavLink, useLocation } from 'react-router'
 import {
   Sidebar,
@@ -13,7 +14,7 @@ import {
   SidebarMenuItem,
   SidebarRail,
 } from '@/components/ui/sidebar'
-import { serviceUrls } from '@/lib/service-urls'
+import { environment, serviceUrls } from '@/lib/service-urls'
 
 const NAV = [
   { to: '/jobs', label: 'Jobs', icon: WorkflowIcon },
@@ -89,10 +90,12 @@ export function AppSidebar() {
       </SidebarContent>
 
       <SidebarFooter>
-        <div className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
-          <span className="size-2 rounded-full bg-amber-500" />
-          non-prod
-        </div>
+        {environment && (
+          <div className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
+            <span className={cn('size-2 rounded-full', environment === 'prod' ? 'bg-emerald-500' : 'bg-amber-500')} />
+            {environment}
+          </div>
+        )}
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>

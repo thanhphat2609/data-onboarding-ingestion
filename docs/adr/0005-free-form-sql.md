@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-10-21
+- State (2026-12-23): only table mode without a filter is built. A save with any other query is refused until the runner can read it ([ADR-0010](0010-pyflink-runner.md)).
 
 ## Context
 

@@ -1,5 +1,6 @@
 import { CheckIcon, CopyIcon, DownloadIcon } from 'lucide-react'
 import { useState } from 'react'
+import { toast } from 'sonner'
 import { CodeEditor } from '@/components/code-editor'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -17,7 +18,13 @@ export function YamlPanel({ path, yaml, maxHeight = '32rem' }: YamlPanelProps) {
   const fileName = path.split('/').pop() ?? 'file.yaml'
 
   const copy = async () => {
-    await navigator.clipboard.writeText(yaml)
+    try {
+      // Browsers offer the clipboard on https and localhost only.
+      await navigator.clipboard.writeText(yaml)
+    } catch {
+      toast.error('The browser blocks copying on this page', { description: 'Export the file instead.' })
+      return
+    }
     setCopied(true)
     setTimeout(() => setCopied(false), 1500)
   }
@@ -37,7 +44,7 @@ export function YamlPanel({ path, yaml, maxHeight = '32rem' }: YamlPanelProps) {
         </CardAction>
       </CardHeader>
       <CardContent>
-        <CodeEditor language="yaml" value={yaml} readOnly minHeight="8rem" maxHeight={maxHeight} />
+        <CodeEditor label={fileName} language="yaml" value={yaml} readOnly minHeight="8rem" maxHeight={maxHeight} />
       </CardContent>
     </Card>
   )

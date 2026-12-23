@@ -30,7 +30,7 @@ export function ScheduleStep({ draft, update, errors }: ScheduleStepProps) {
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
-          <div role="radiogroup" className="grid gap-2 sm:grid-cols-3 lg:grid-cols-5">
+          <div role="radiogroup" aria-label="Schedule" className="grid gap-2 sm:grid-cols-3 lg:grid-cols-5">
             {SCHEDULE_PRESETS.map((preset) => {
               const selected = draft.scheduleId === preset.id
               return (
@@ -72,7 +72,7 @@ export function ScheduleStep({ draft, update, errors }: ScheduleStepProps) {
           <CardDescription>A run is published only after the written rows match the source count.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <Field label="Row count check" htmlFor="verify-policy">
+          <Field label="Row count check" htmlFor="verify-policy" description="For a table that changes while it is read, allow a tolerance">
             <Select
               items={ROW_COUNT_ITEMS}
               value={draft.rowCount}
@@ -104,14 +104,11 @@ export function ScheduleStep({ draft, update, errors }: ScheduleStepProps) {
           <Field label="Timeout" htmlFor="runtime-timeout" error={errors.timeout} description="The Flink job is cancelled after it">
             <Input id="runtime-timeout" value={draft.timeout} onChange={(e) => update({ timeout: e.target.value })} />
           </Field>
-          <Field label="Retries" htmlFor="runtime-retries" error={errors.retries} description="Each retry restarts the whole run">
-            <Input id="runtime-retries" type="number" min={0} max={5} value={draft.retries} onChange={(e) => update({ retries: e.target.value })} />
-          </Field>
           <Field
             label="Parallelism"
             htmlFor="runtime-parallelism"
             error={errors.parallelism}
-            description="Empty: derived from partition_num"
+            description="Empty: one task per range of the partitioned read"
           >
             <Input
               id="runtime-parallelism"

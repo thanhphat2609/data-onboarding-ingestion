@@ -64,8 +64,7 @@ def _load(plan: Plan, no_wait: bool) -> dict[str, Any]:
 
     env = TableEnvironment.create(EnvironmentSettings.in_batch_mode())
     config = env.get_config()
-    if plan.parallelism:
-        config.set("parallelism.default", str(plan.parallelism))
+    config.set("parallelism.default", str(plan.parallelism))
     config.set("pipeline.name", f"load {plan.job_name} {plan.run_id}")
     # Flink counts records between tasks only: with source and sink chained into one task it reports 0 (ADR-0020).
     config.set("pipeline.operator-chaining.enabled", "false")

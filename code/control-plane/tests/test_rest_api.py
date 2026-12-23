@@ -216,7 +216,10 @@ def test_flink_sql_reads_only_the_landing_table() -> None:
 
 def test_only_the_api_template_declares_a_fetch_task() -> None:
     # The DAG factory adds `fetch` before `submit` from this field, not from `connector: kafka`.
-    assert {t.name: t.body.get("fetch") for t in REGISTRY.sources()} == {
+    assert {
+        path.stem: REGISTRY.source(f"{path.stem}@1").body.get("fetch")
+        for path in (REGISTRY.templates_dir / "sources").glob("*.yaml")
+    } == {
         "mysql": None,
         "postgresql": None,
         "rest_api": "rest_api",

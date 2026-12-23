@@ -88,11 +88,9 @@ export function ReviewStep({ draft, job, update, errors, isNew }: ReviewStepProp
               <dt className="text-muted-foreground">Schedule</dt>
               <dd>{describeSchedule(job.schedule)}</dd>
               <dt className="text-muted-foreground">Row count check</dt>
-              <dd>{draft.rowCount}</dd>
-              <dt className="text-muted-foreground">Timeout · retries</dt>
-              <dd>
-                {draft.timeout} · {draft.retries}
-              </dd>
+              <dd>{draft.rowCount === 'tolerance' ? `within ${draft.tolerancePct}%` : draft.rowCount}</dd>
+              <dt className="text-muted-foreground">Timeout</dt>
+              <dd>{draft.timeout}</dd>
             </dl>
           </CardContent>
         </Card>

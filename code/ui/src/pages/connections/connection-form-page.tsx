@@ -7,6 +7,7 @@ import { api } from '@/api/client'
 import { useConnection, useConnections, useSaveConnection } from '@/api/hooks'
 import type { Connection, ConnectionTestResult } from '@/api/types'
 import { Field } from '@/components/field'
+import { LoadError } from '@/components/load-error'
 import { PageHeader } from '@/components/page-header'
 import { ParamFields } from '@/components/param-fields'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -16,6 +17,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { YamlPanel } from '@/components/yaml-panel'
+import { useUnsavedChanges } from '@/hooks/use-unsaved-changes'
 import { nameError } from '@/lib/naming'
 import {
   findSourceTemplate,
@@ -27,13 +29,13 @@ import {
 } from '@/lib/templates'
 import { connectionToYaml } from '@/lib/yaml'
 
-const RUN_WINDOW = /^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$/
-
 export function ConnectionFormPage() {
   const { name } = useParams()
   const existing = useConnection(name)
   if (name && existing.isPending) return <Skeleton className="h-96 w-full" />
-  if (name && existing.isError) return <p className="text-destructive">{existing.error.message}</p>
+  if (name && existing.isLoadingError) {
+    return <LoadError what={`connection ${name}`} error={existing.error} onRetry={() => existing.refetch()} />
+  }
   return <ConnectionForm key={name ?? 'new'} initial={existing.data} />
 }
 
@@ -52,7 +54,6 @@ function ConnectionForm({ initial }: { initial?: Connection }) {
   )
   const [maxRuns, setMaxRuns] = useState(String(initial?.limits?.max_concurrent_runs ?? 2))
   const [maxPartitions, setMaxPartitions] = useState(String(initial?.limits?.max_partition_num ?? ''))
-  const [runWindow, setRunWindow] = useState(initial?.limits?.run_window ?? '')
   const [showErrors, setShowErrors] = useState(false)
   const [test, setTest] = useState<ConnectionTestResult | 'running' | null>(null)
 
@@ -66,18 +67,21 @@ function ConnectionForm({ initial }: { initial?: Connection }) {
       limits: {
         max_concurrent_runs: maxRuns === '' || maxRuns === '2' ? undefined : Number(maxRuns),
         max_partition_num: maxPartitions === '' ? undefined : Number(maxPartitions),
-        run_window: runWindow || undefined,
+        // Not in the form: nothing applies these two yet. Kept as they are in the file.
+        run_window: initial?.limits?.run_window,
       },
+      access: initial?.access,
     }),
-    [name, template, owner, tpl, params, maxRuns, maxPartitions, runWindow],
+    [name, template, owner, tpl, params, maxRuns, maxPartitions, initial],
   )
+  const [untouched] = useState(connection)
+  const allowLeaving = useUnsavedChanges(connectionToYaml(connection) !== connectionToYaml(untouched))
 
   const errors = {
     name: nameError(name, connections.data?.map((c) => c.name) ?? [], isNew) ?? undefined,
     owner: owner.trim() ? undefined : 'Required',
     maxRuns: /^([1-9]|1[0-6])$/.test(maxRuns) ? undefined : 'Between 1 and 16',
     maxPartitions: maxPartitions === '' || /^([1-9]|[12][0-9]|3[0-2])$/.test(maxPartitions) ? undefined : 'Between 1 and 32',
-    runWindow: runWindow === '' || RUN_WINDOW.test(runWindow) ? undefined : 'Format HH:MM-HH:MM',
   }
   const paramErrors = validateParams(tpl?.connection_params ?? {}, params)
   const valid = !Object.values(errors).some(Boolean) && !Object.keys(paramErrors).length
@@ -94,12 +98,16 @@ function ConnectionForm({ initial }: { initial?: Connection }) {
 
   const save = () => {
     setShowErrors(true)
-    if (!valid) return
+    if (!valid) {
+      toast.error('Some fields need attention', { description: 'They are marked in red.' })
+      return
+    }
     saveMutation.mutate(
       { connection, isNew },
       {
         onSuccess: (saved) => {
           toastSaved(`connection ${name}`, saved.pullRequest)
+          allowLeaving()
           navigate('/connections')
         },
         onError: (e) => toast.error('Could not save', { description: e.message }),
@@ -120,7 +128,7 @@ function ConnectionForm({ initial }: { initial?: Connection }) {
               Cancel
             </Button>
             <Button onClick={save} disabled={saveMutation.isPending}>
-              Save connection
+              {saveMutation.isPending ? 'Saving…' : 'Save connection'}
             </Button>
           </>
         }
@@ -202,7 +210,7 @@ function ConnectionForm({ initial }: { initial?: Connection }) {
               <CardTitle>Limits</CardTitle>
               <CardDescription>Protect the source from too many or too wide reads.</CardDescription>
             </CardHeader>
-            <CardContent className="grid gap-4 sm:grid-cols-3">
+            <CardContent className="grid gap-4 sm:grid-cols-2">
               <Field
                 label="Max concurrent runs"
                 htmlFor="conn-max-runs"
@@ -215,7 +223,7 @@ function ConnectionForm({ initial }: { initial?: Connection }) {
               >
                 <Input id="conn-max-runs" type="number" min={1} max={16} value={maxRuns} onChange={(e) => setMaxRuns(e.target.value)} />
               </Field>
-              <Field label="Max partitions per job" htmlFor="conn-max-partitions" error={visible(errors.maxPartitions)} description="Caps partition_num">
+              <Field label="Max partitions per job" htmlFor="conn-max-partitions" error={visible(errors.maxPartitions)} description="Most connections one job opens at the same time">
                 <Input
                   id="conn-max-partitions"
                   type="number"
@@ -225,9 +233,6 @@ function ConnectionForm({ initial }: { initial?: Connection }) {
                   placeholder="No cap"
                   onChange={(e) => setMaxPartitions(e.target.value)}
                 />
-              </Field>
-              <Field label="Run window" htmlFor="conn-window" error={visible(errors.runWindow)} description="Local time, empty for any time">
-                <Input id="conn-window" value={runWindow} placeholder="19:00-06:00" onChange={(e) => setRunWindow(e.target.value)} />
               </Field>
             </CardContent>
           </Card>

@@ -35,7 +35,7 @@ export interface SinkTemplate {
   publish: string
 }
 
-// Templates are read from the repository at build time; the API will serve them later.
+// Templates are read from the repository at build time.
 const sourceFiles = import.meta.glob<string>('@templates/sources/*.yaml', {
   query: '?raw',
   import: 'default',
@@ -59,8 +59,10 @@ export const templateRef = (t: { name: string; version: number }) => `${t.name}@
 export const findSourceTemplate = (ref: string) => sourceTemplates.find((t) => templateRef(t) === ref)
 export const findSinkTemplate = (ref: string) => sinkTemplates.find((t) => templateRef(t) === ref)
 
+const ACRONYMS = /\b(api|id|mb|ssl|uri|url)\b/gi
+
 export function humanize(key: string): string {
-  const text = key.replace(/_/g, ' ')
+  const text = key.replace(/_/g, ' ').replace(ACRONYMS, (word) => word.toUpperCase())
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 

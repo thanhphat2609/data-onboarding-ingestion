@@ -215,7 +215,7 @@ Details and alternatives: [ADR-0002](adr/0002-bounded-batch-execution.md).
 | Layer | Mechanism |
 |---|---|
 | **L1 Bounded by design** | `execution.runtime-mode: BATCH` with bounded sources only. The set of splits is fixed at start; when every split is read the job reaches `FINISHED`. Nothing polls the source for "more data". |
-| **L2 Fixed cut-off** | Preflight captures `run_ts` and partition bounds (`MIN/MAX`) and passes them as constants, so rows inserted during the run cannot extend it. Optional `snapshot_column` adds `<= run_ts`. SQL Server reads from a readable secondary with `applicationIntent=ReadOnly`; BigQuery queries are materialized into a temp table first. |
+| **L2 Fixed cut-off** | Preflight captures `run_ts` and partition bounds (`MIN/MAX`) and passes them as constants, so rows inserted during the run cannot extend it. An optional `snapshot_column` that adds `<= run_ts` is planned. SQL Server reads from a readable secondary with `applicationIntent=ReadOnly`; BigQuery queries are materialized into a temp table first. |
 | **L3 Detection** | The Airflow `wait` task polls the Flink REST API (`GET /jobs/{job_id}`) as a deferrable task. A hard timeout per run (default `2h`) cancels the Flink job and marks the run `TIMED_OUT`. |
 | **L4 Verification** | Expected rows come from a `COUNT(*)` on the source before the read; written rows are the records Flink's sink received ([ADR-0020](adr/0020-flink-verifies-and-publishes.md)). Policy per job: `exact`, `tolerance` (percentage), or `skip`. A mismatch fails the run and keeps staging for debugging. |
 
@@ -243,7 +243,7 @@ Users write free-form read-only SQL in the source's own dialect ([ADR-0005](adr/
    - *Table mode*: a single table with projection and filter. Uses the Flink JDBC table connector, which supports filter push-down and partitioned scans.
    - *Query mode*: everything else. The user's SQL becomes a derived table `(<query>) AS q` for the same connector; CTEs are inlined into derived tables first (recursive CTEs are rejected).
 5. **Rewrite through the AST, never by string concatenation**, to build preview, count, bounds and partitioned variants. Every variant wraps the query as a derived table, so non-recursive CTEs are inlined into derived tables (`SELECT * FROM (WITH ...)` is invalid in T-SQL), recursive CTEs are rejected, and a top-level `ORDER BY` is removed.
-6. **Partitioning** is optional. With a numeric or date `partition_column` from the output, the query is split into `BETWEEN ? AND ?` ranges; without one the source runs with parallelism 1.
+6. **Partitioning** is optional. With a numeric or date `partition_column` from the output, the query is split into `BETWEEN ? AND ?` ranges, read at the same time; without one the source runs with parallelism 1.
 7. **BigQuery**: the query is dry-run first (bytes estimate, schema). The run materializes it into `temp_dataset.ingest_<run_id>` with a 24h expiration and reads that table through the Storage Read API.
 
 Preflight on complex queries executes them more than once (count and bounds). Jobs can set `verify.row_count: skip` and leave `partition_column` empty to avoid that cost.
@@ -351,7 +351,7 @@ Directories are created in the phase that first needs them (see [roadmap.md](roa
 | Delta commit strategy does not work as designed on ADLS Gen2 | No Delta output | Phase 2 spike; fallback to `delta-flink` sink |
 | `flink-bigquery-connector` has no Flink 1.20 build | No BigQuery source | Phase 2 spike; fallback to `EXPORT DATA` to GCS and read files |
 | Runs share one session cluster | A heavy run delays or starves others | Airflow pools per connection and for task slots; parallelism caps |
-| JobManager is a single point of failure | Running jobs fail on restart | Airflow retries the whole run; staging keeps the lake clean; HA in Phase 7 |
+| JobManager is a single point of failure | Running jobs fail on restart | The run is repeated from Airflow; staging keeps the lake clean; HA in Phase 7 |
 | Codespaces resources and idle stop | Slow or interrupted non-prod | Large machine type; long-running checks only in prod |
 | Files written by the UI drift from Git | Jobs that nobody reviewed | Non-prod writes into the repository working tree; in prod each save opens a pull request, reviewed and merged before it reaches VM 1 ([ADR-0014](adr/0014-prod-save-flow.md), proposed) |
 | Full reads overload OLTP databases | Production impact | Read replicas, per-connection concurrency and partition limits, optional run windows |

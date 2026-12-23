@@ -70,7 +70,7 @@ def plan(tmp_path: Path) -> Plan:
         fetch_size=1,
         partition_column=None,
         partition_num=1,
-        parallelism=None,
+        parallelism=1,
         compression="",
         staging_uri=str(staging),
         table_uri=str(table),

@@ -24,6 +24,7 @@ services:
       FLINK_URL: ${FLINK_URL:-}
       # nginx proxies /api to the api service; "mock" keeps the in-browser mock instead.
       API_MODE: ${API_MODE:-http}
+      ENVIRONMENT: non-prod
     mem_limit: 64m
     restart: unless-stopped
 

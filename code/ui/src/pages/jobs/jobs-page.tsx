@@ -1,7 +1,9 @@
 import { ExternalLinkIcon, FileWarningIcon, MoreHorizontalIcon, PlusIcon, WorkflowIcon } from 'lucide-react'
+import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useInvalidFiles, useJobs } from '@/api/hooks'
 import type { JobSummary } from '@/api/types'
+import { LoadError } from '@/components/load-error'
 import { PageHeader } from '@/components/page-header'
 import { Dimmed, InactiveRow, StatusBadge } from '@/components/inactive-row'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -15,6 +17,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { describeSchedule } from '@/lib/schedule'
@@ -24,6 +27,8 @@ import { downloadText, jobToYaml } from '@/lib/yaml'
 export function JobsPage() {
   const jobs = useJobs()
   const invalid = useInvalidFiles()
+  const [search, setSearch] = useState('')
+  const shown = jobs.data?.filter((summary) => matches(summary, search))
 
   return (
     <>
@@ -46,7 +51,7 @@ export function JobsPage() {
         <Alert variant="destructive" className="mb-4">
           <FileWarningIcon />
           <AlertTitle>
-            {invalid.data.length} job file{invalid.data.length > 1 ? 's are' : ' is'} invalid and can't be used
+            {invalid.data.length} file{invalid.data.length > 1 ? 's are' : ' is'} invalid and can't be used
           </AlertTitle>
           <AlertDescription>
             <ul className="mt-1 grid gap-0.5">
@@ -60,7 +65,20 @@ export function JobsPage() {
         </Alert>
       )}
 
-      <Card className="py-0">
+      {jobs.isError && <LoadError what="jobs" error={jobs.error} onRetry={() => jobs.refetch()} />}
+
+      {!!jobs.data?.length && (
+        <Input
+          type="search"
+          aria-label="Search jobs"
+          placeholder="Search by name, connection, path, owner or tag"
+          className="mb-4 sm:w-96"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+      )}
+
+      {!jobs.isLoadingError && <Card className="py-0">
         <Table>
           <TableHeader>
             <TableRow>
@@ -81,7 +99,14 @@ export function JobsPage() {
                   </TableCell>
                 </TableRow>
               ))}
-            {jobs.data?.map((summary) => <JobRow key={summary.job.name} summary={summary} />)}
+            {shown?.map((summary) => <JobRow key={summary.job.name} summary={summary} />)}
+            {!!jobs.data?.length && !shown?.length && (
+              <TableRow>
+                <TableCell colSpan={6} className="py-12 text-center text-muted-foreground">
+                  No job matches "{search}".
+                </TableCell>
+              </TableRow>
+            )}
             {jobs.data?.length === 0 && (
               <TableRow>
                 <TableCell colSpan={6} className="py-12 text-center text-muted-foreground">
@@ -92,9 +117,15 @@ export function JobsPage() {
             )}
           </TableBody>
         </Table>
-      </Card>
+      </Card>}
     </>
   )
+}
+
+/** True when every word of the search is somewhere in the job. */
+function matches({ job }: JobSummary, search: string) {
+  const text = [job.name, job.connection, job.owner, job.sink.params.path, ...(job.tags ?? [])].join(' ').toLowerCase()
+  return search.toLowerCase().split(/\s+/).every((word) => text.includes(word))
 }
 
 function JobRow({ summary }: { summary: JobSummary }) {

@@ -1,11 +1,12 @@
 """Checks and rewrites of user SQL with sqlglot (ADR-0005).
 
-Phase 1 rules: exactly one read-only SELECT, uniquely named output columns. The read-only database login stays the
-primary control; this is the second layer. Phase 3 adds the dialect blocklist and the partitioned-query rewrites.
+Rules: exactly one read-only SELECT, uniquely named output columns, and for databases only what the runner can read.
+The read-only database login stays the primary control; this is the second layer.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -35,6 +36,12 @@ _FORBIDDEN_FUNCTIONS = {"OPENROWSET", "OPENQUERY", "OPENDATASOURCE", "OPENXML"}
 _SQLGLOT_DIALECTS = {"flink": ""}
 # API jobs (rest_api template, ADR-0015) read only the table that the run's fetch task filled.
 LANDING_TABLE = "landing"
+# The queries the runner can read from a database (ADR-0010). A copy of the pattern in the runner's flink_sql.py, which
+# is a package of its own; a test keeps the two equal.
+_IDENT = r"(?:[\w$]+|`[^`]+`|\"[^\"]+\"|\[[^\]]+\])"
+PLAIN_SELECT = re.compile(
+    rf"^\s*SELECT\s+(?:\*|{_IDENT}(?:\s*,\s*{_IDENT})*)\s+FROM\s+({_IDENT}(?:\s*\.\s*{_IDENT})*)\s*$", re.IGNORECASE
+)
 
 
 @dataclass
@@ -45,10 +52,7 @@ class SqlIssue:
 
 @dataclass
 class SqlCheck:
-    mode: Literal["table", "query"] = "query"
     issues: list[SqlIssue] = field(default_factory=list)
-    tables: list[str] = field(default_factory=list)
-    columns: list[str] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -75,7 +79,7 @@ def _parse(query: str, dialect: str) -> list[exp.Expr]:
 
 
 def check_sql(query: str, dialect: str) -> SqlCheck:
-    """Checks that the query is one read-only statement with named, unique columns (ADR-0005).
+    """Checks that the query is one read-only statement with named, unique columns that the runner can read (ADR-0005).
 
     Never raises: problems come back as errors (the job can't be saved) or warnings (it can).
     """
@@ -112,8 +116,6 @@ def check_sql(query: str, dialect: str) -> SqlCheck:
         result.error("The query must be a SELECT, optionally with WITH")
         return result
 
-    if statement.args.get("order"):
-        result.warning("A top-level ORDER BY is removed before the run")
     columns = statement.named_selects
     if "*" in columns or any(isinstance(s, exp.Star) or s.is_star for s in statement.selects):
         result.warning("SELECT * changes the output when the source table changes; list the columns")
@@ -124,20 +126,18 @@ def check_sql(query: str, dialect: str) -> SqlCheck:
         duplicates = sorted({name for name in columns if name and columns.count(name) > 1})
         if duplicates:
             result.error(f"Duplicate column names: {', '.join(duplicates)}; add aliases")
-    result.columns = [name for name in columns if name and name != "*"]
 
-    tables = [table.sql(dialect=_sqlglot(dialect)) for table in statement.find_all(exp.Table)]
-    result.tables = tables
     if dialect == "flink":
+        tables = [table.sql(dialect=_sqlglot(dialect)) for table in statement.find_all(exp.Table)]
         ctes = {cte.alias.lower() for cte in statement.find_all(exp.CTE)}
         others = sorted({t for t in tables if t.lower() not in {LANDING_TABLE, *ctes}})
         if others:
             result.error(f"Read only from the table {LANDING_TABLE}, not {', '.join(others)}: the API data lands there")
-    complex_query = any(
-        statement.find(node_type) is not None
-        for node_type in (exp.Join, exp.Group, exp.SetOperation, exp.With, exp.Distinct, exp.Having, exp.Window)
-    )
-    result.mode = "table" if len(tables) == 1 and not complex_query else "query"
+    elif result.ok and not PLAIN_SELECT.match(query.strip().rstrip(";").rstrip()):
+        result.error(
+            "The runner reads only SELECT <columns> FROM <table or view>: no WHERE, JOIN, alias, expression or "
+            "comment. Put the rest in a view on the source and select from it"
+        )
     return result
 
 

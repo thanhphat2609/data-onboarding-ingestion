@@ -97,21 +97,6 @@ class TemplateRegistry:
         """A registry over ``templates_dir`` (``code/templates``)."""
         self.templates_dir = templates_dir
 
-    def _all(self, kind: str) -> list[Template]:
-        """Every template of a kind, read from the files."""
-        return [
-            Template(kind, yaml.safe_load(path.read_text(encoding="utf-8")))
-            for path in sorted((self.templates_dir / kind).glob("*.yaml"))
-        ]
-
-    def sources(self) -> list[Template]:
-        """All source templates."""
-        return self._all("sources")
-
-    def sinks(self) -> list[Template]:
-        """All sink templates."""
-        return self._all("sinks")
-
     def get(self, kind: str, ref: str) -> Template:
         """A template by ``name@version``; TemplateNotFound if the name or the version doesn't exist."""
         name, _, version = ref.partition("@")

@@ -31,7 +31,7 @@ Each phase has a single goal, a checklist, concrete deliverables, and exit crite
 | [2](#phase-2-connector-spikes) | Connector spikes: SQL Server, PostgreSQL, MySQL, BigQuery; then a REST API source | 1–2 weeks | **In progress** |
 | [3](#phase-3-configuration-model-and-rendering) | Configuration model, validation, rendering, CLI | 1–2 weeks | Not started |
 | [4](#phase-4-ingestion-runner) | Generic Flink ingestion runner | 2 weeks | JDBC → Parquet runs on a cluster (MySQL, SQL Server, PostgreSQL); joins, API sources and Delta open |
-| [5](#phase-5-end-to-end-runs-through-airflow) | End-to-end runs through Airflow | 2 weeks | Verify and publish done 2026-12-23 ([ADR-0020](adr/0020-flink-verifies-and-publishes.md)); run records and alerts open |
+| [5](#phase-5-end-to-end-runs-through-airflow) | End-to-end runs through Airflow | 2 weeks | Verify and publish done 2026-12-23 ([ADR-0020](adr/0020-flink-verifies-and-publishes.md)); alerts done; run records open |
 | [6](#phase-6-prod-environment-and-cicd) | Prod environment and CI/CD | 1–2 weeks | CI live; deploy pipeline and prod Compose drafted ([ADR-0012](adr/0012-cicd-ssh-deploy.md)); blocked on the prod VMs |
 | [7](#phase-7-hardening-and-extensions) | Hardening and extensions | Ongoing | Not started |
 
@@ -279,7 +279,7 @@ Flink image, `docs/spikes/phase-2.md`, updated [ADR-0004](adr/0004-lake-layout-a
 - [ ] `publish` emits an Airflow Asset for the table root URI; a sample downstream DAG schedules on it
 - [ ] Platform `runs` and `run_events` tables with migrations; run history in the UI (state, counts, duration, errors, links)
 - [ ] `ingestctl run <job> --wait` through Airflow
-- [ ] Alerting on failed runs
+- [x] Alerting on failed runs: Slack, Teams and email, in data-onboarding-orchestration (`dags/common/alerts.py`, 2026-12-23)
 - [ ] Grafana dashboard and Flink History Server
 
 ### Deliverables

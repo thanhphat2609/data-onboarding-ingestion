@@ -19,6 +19,9 @@ services:
       FLINK_URL: ${FLINK_PUBLIC_URL:-}
       API_MODE: http
       ENVIRONMENT: prod
+      # Login of the Web UI and its API; without a password there is none.
+      UI_USER: ${UI_USER:-}
+      UI_PASSWORD: ${UI_PASSWORD:-}
     mem_limit: 64m
     restart: unless-stopped
 

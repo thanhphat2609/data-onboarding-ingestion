@@ -84,10 +84,10 @@ For the REST API, the job sets `endpoint`, `pagination` and a Flink SQL query ov
 ### 5. Merge, then watch Airflow
 
 CI in the orchestration repository validates the files; merge the pull requests. Airflow shows `ingest__<job>` within about a minute (new DAGs start paused):
-- database jobs: `validate → submit → wait`;
-- API jobs: `validate → fetch → submit → wait`.
+- database jobs: `validate → submit → wait → verify → publish`;
+- API jobs: the same with `fetch` before `submit` (the runner can't read them yet, so `submit` fails).
 
-Unpause and trigger it in Airflow; the Web UI's **Airflow** button on the jobs page opens the DAG. Until the DAG calls the runner (roadmap Phase 5), `submit` runs Flink's WordCount smoke job. The real read of a saved job is done by hand with the runner ([code/runner/README.md](../../../code/runner/README.md)), or with the Phase 2 spikes ([code/spikes/phase-2/](../../../code/spikes/phase-2/README.md)).
+Unpause and trigger it in Airflow; the Web UI's **Airflow** button on the jobs page opens the DAG. The run needs an ADLS account in Flink's configuration; without one, start the runner by hand with `--output-root` ([code/runner/README.md](../../../code/runner/README.md)).
 
 ### Reset
 

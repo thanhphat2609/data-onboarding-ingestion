@@ -1,4 +1,4 @@
-"""MySQL: the client behind Test connection, the query preview and the row count."""
+"""MySQL: the client behind Test connection and the query preview."""
 
 from __future__ import annotations
 
@@ -17,7 +17,6 @@ from ingestion.sources.base import (
     Preview,
     SourceError,
     TestResult,
-    count_statement,
     elapsed_ms,
     json_value,
     preview_statement,
@@ -95,7 +94,7 @@ class MySqlClient:
         self.template = template
         self._connect_fn = connect
 
-    def _connect(self, timeout_s: int = QUERY_TIMEOUT_S) -> Any:
+    def _connect(self) -> Any:
         """Opens a PyMySQL connection with timeouts; checks that TLS was negotiated when ssl_mode asks."""
         p = self.params
         mode = str(p["ssl_mode"])
@@ -107,8 +106,8 @@ class MySqlClient:
                 password=resolve_password(p),
                 database=str(p["database"]),
                 connect_timeout=LOGIN_TIMEOUT_S,
-                read_timeout=timeout_s,
-                write_timeout=timeout_s,
+                read_timeout=QUERY_TIMEOUT_S,
+                write_timeout=QUERY_TIMEOUT_S,
                 charset="utf8mb4",
                 autocommit=True,
                 program_name="ingestion-api",
@@ -117,7 +116,7 @@ class MySqlClient:
             cursor = conn.cursor()
             # Read-only session and a statement timeout, whatever the user is granted.
             cursor.execute("SET SESSION TRANSACTION READ ONLY")
-            cursor.execute(f"SET SESSION max_execution_time = {timeout_s * 1000}")
+            cursor.execute(f"SET SESSION max_execution_time = {QUERY_TIMEOUT_S * 1000}")
             if mode not in ("DISABLED", "PREFERRED"):
                 # pymysql falls back to plain text when the server has no TLS; REQUIRED and stricter must not.
                 cursor.execute("SHOW SESSION STATUS LIKE 'Ssl_cipher'")
@@ -165,16 +164,3 @@ class MySqlClient:
         finally:
             conn.close()
         return Preview(columns, rows)
-
-    def count(self, query: str, timeout_s: int) -> int:
-        """How many rows the query returns now."""
-        statement = count_statement(self.template, query)
-        conn = self._connect(timeout_s)
-        try:
-            cursor = conn.cursor()
-            cursor.execute(statement)
-            return int(cursor.fetchone()[0])
-        except pymysql.Error as error:
-            raise SourceError(_mysql_message(error)) from None
-        finally:
-            conn.close()

@@ -87,7 +87,7 @@ Python 3.12 / FastAPI. Business logic lives in a shared library in `code/control
 Airflow 3 orchestrates every run ([ADR-0008](adr/0008-airflow-dag-per-job.md)). It lives in [data-onboarding-orchestration](https://github.com/thanhphat2609/data-onboarding-orchestration) ([ADR-0016](adr/0016-airflow-moves-to-orchestration.md)) and reads this repository's files from a read-only checkout:
 
 - One factory file, `dags/ingestion/ingestion_dag_factory.py` in that repository, registers **one DAG per job file**, with DAG id **`ingest__<name>`**.
-- Tasks: preflight → render → submit → wait → verify → publish, each calling the shared library. `wait` is deferrable and polls the Flink REST API.
+- Tasks: validate → submit → wait → verify → publish, each a call to the Flink REST API ([ADR-0020](adr/0020-flink-verifies-and-publishes.md)). Airflow opens neither the source nor the lake.
 - `max_active_runs=1` per DAG; pool `conn__<connection>` limits concurrent runs per connection; a slot pool limits the total parallelism sent to Flink.
 - On-demand runs from the UI or the CLI trigger the same DAG through the Airflow REST API.
 - **API sources** (`rest_api` template, which declares `fetch: rest_api`) get a `fetch` task before `submit`: it pages through the API, writes one Redpanda message per record to the job's topic `ingest.<job>` and hands the run's offsets to `submit` (§3.9).
@@ -120,11 +120,9 @@ A single generic **PyFlink** program ([ADR-0010](adr/0010-pyflink-runner.md)), w
 2. Asks the source for the query's columns and types (JDBC metadata through the Flink JVM) and, for a partitioned scan, the partition column's bounds.
 3. Declares the source with `CREATE TABLE`: the Flink JDBC table connector over the job's query as a derived table `(<query>) AS q`, with a partitioned scan when the job sets a `partition_column` (table mode and query mode are the same to the runner; Phase 3's rewrites simplify the query before it gets here); or the BigQuery connector (to do).
 4. Adds audit columns `ingest_date`, `_ingest_run_id`, `_ingested_at` as SQL literals.
-5. Writes Parquet into the run's staging location, `_staging/<run_id>/` of the sink's storage root, with an `INSERT ... SELECT` into the filesystem connector.
+5. Writes Parquet into the run's staging location, `_staging/<job>/<run_id>/` of the sink's storage root, with an `INSERT ... SELECT` into the filesystem connector.
 
-The code is in `code/runner/` ([README](../code/runner/README.md)); the first cut has not run on a cluster yet.
-
-The runner writes no manifest: the publisher counts written rows from the Parquet footers.
+The code is in `code/runner/` ([README](../code/runner/README.md)); started a second time with `--publish-rows`, it moves a verified run to the table path ([ADR-0020](adr/0020-flink-verifies-and-publishes.md)).
 
 ### 3.6 Flink session cluster
 
@@ -185,14 +183,15 @@ sequenceDiagram
     API->>FS: write pipelines/jobs/<name>.yaml
     AF->>FS: DAG factory parses → DAG ingest__<name>
     Note over AF: schedule fires, or "Run now" via Airflow REST API
-    AF->>SRC: preflight (schema, bounds, COUNT)
     AF->>JM: POST /jars/{id}/run --job <path>
+    JM->>SRC: schema, bounds, COUNT
     JM->>TM: deploy tasks
     TM->>SRC: bounded parallel read
-    TM->>LAKE: write Parquet to _staging/<run_id>
+    TM->>LAKE: write Parquet to _staging/<job>/<run_id>
     AF->>JM: poll job status until FINISHED
-    AF->>LAKE: count rows in Parquet footers, verify
-    AF->>LAKE: publish (rename or Delta commit)
+    AF->>JM: read both row counts, verify
+    AF->>JM: POST /jars/{id}/run --publish-rows
+    JM->>LAKE: rename staging into the table
     AF-->>API: run succeeded (Airflow API + runs table)
 ```
 
@@ -218,7 +217,7 @@ Details and alternatives: [ADR-0002](adr/0002-bounded-batch-execution.md).
 | **L1 Bounded by design** | `execution.runtime-mode: BATCH` with bounded sources only. The set of splits is fixed at start; when every split is read the job reaches `FINISHED`. Nothing polls the source for "more data". |
 | **L2 Fixed cut-off** | Preflight captures `run_ts` and partition bounds (`MIN/MAX`) and passes them as constants, so rows inserted during the run cannot extend it. Optional `snapshot_column` adds `<= run_ts`. SQL Server reads from a readable secondary with `applicationIntent=ReadOnly`; BigQuery queries are materialized into a temp table first. |
 | **L3 Detection** | The Airflow `wait` task polls the Flink REST API (`GET /jobs/{job_id}`) as a deferrable task. A hard timeout per run (default `2h`) cancels the Flink job and marks the run `TIMED_OUT`. |
-| **L4 Verification** | Expected rows come from preflight `COUNT(*)`; written rows are summed from the Parquet footers of the staged files. Policy per job: `exact`, `tolerance` (percentage), or `skip`. A mismatch fails the run and keeps staging for debugging. |
+| **L4 Verification** | Expected rows come from a `COUNT(*)` on the source before the read; written rows are the records Flink's sink received ([ADR-0020](adr/0020-flink-verifies-and-publishes.md)). Policy per job: `exact`, `tolerance` (percentage), or `skip`. A mismatch fails the run and keeps staging for debugging. |
 
 ## 6. Configuration model
 
@@ -259,11 +258,11 @@ abfss://raw@<account>.dfs.core.windows.net/
                                    /ingest_date=YYYY-MM-DD/_SUCCESS
   delta/<system>/<schema>/<table>/_delta_log/
                                  /ingest_date=YYYY-MM-DD/part-*.parquet
-  _staging/<run_id>/...
+  _staging/<job>/<run_id>/...
 ```
 
 - **Partitioning**: every table is partitioned by `ingest_date`, so the lake keeps one snapshot per ingest day. A re-run for the same `ingest_date` replaces only that partition.
-- **Parquet**: the runner writes to staging. The publisher replaces the target `ingest_date=` directory with a directory rename (atomic on ADLS Gen2 with hierarchical namespace), then writes `_SUCCESS` and `_manifest.json`. *Until the publisher exists (Phase 5), the runner writes the table path directly with `INSERT OVERWRITE`, which replaces the partition without the atomic rename ([ADR-0019](adr/0019-runner-on-the-prototype-cluster.md)).*
+- **Parquet**: the runner writes to staging. Once the row count is verified it replaces the target `ingest_date=` directory with directory renames (each atomic on ADLS Gen2 with hierarchical namespace); `_SUCCESS` and `_manifest.json` are part of the renamed folder ([ADR-0020](adr/0020-flink-verifies-and-publishes.md)).
 - **Delta** (preferred option, confirmed in the Phase 2 spikes): the runner writes Parquet files under the table root in a run-specific directory. The publisher then makes a **single Delta commit** that adds the new files and removes the previous files of that `ingest_date`. Files are invisible to readers until that commit. The fallback is the `delta-flink` sink with append plus a cleanup delete.
 - **Audit columns** on every row: `ingest_date`, `_ingest_run_id`, `_ingested_at`.
 - The storage account **must** have hierarchical namespace enabled. Data (`raw`) and Flink system files (`flink`: history archive) live in separate containers.

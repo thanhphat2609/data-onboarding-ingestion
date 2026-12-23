@@ -75,8 +75,6 @@ services:
       - path: sources.env
         required: false
     volumes:
-      # Run directory shared with Airflow (ADR-0007, ADR-0016). The runner no longer reads it: it reads pipelines/ below.
-      - ./data/runs:/opt/ingestion/runs:ro
       # Docker fills the empty volume from the image on first start; Airflow reads it.
       - flink-examples:/opt/flink/examples
       # Phase 2 spike jobs and their local Parquet output (written by the TaskManager).
@@ -157,6 +155,6 @@ networks:
 
 volumes:
   redpanda-data:
-  # Filled from the JobManager image on first start; Airflow mounts it by this name for the smoke-job JAR.
+  # Filled from the JobManager image on first start; Airflow mounts it by this name for flink-python.jar.
   flink-examples:
     name: ingestion-flink-examples

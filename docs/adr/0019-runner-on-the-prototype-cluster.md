@@ -2,6 +2,7 @@
 
 - Status: Accepted (prototype)
 - Date: 2026-11-06
+- Amended by: [ADR-0020](0020-flink-verifies-and-publishes.md)
 - Amends: [ADR-0004](0004-lake-layout-and-delta-commit.md) (writes go straight to the table path until the publisher exists), [ADR-0010](0010-pyflink-runner.md) (query mode)
 
 ## Context

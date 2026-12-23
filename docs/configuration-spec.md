@@ -230,7 +230,7 @@ source:
 | `name`, `version` | yes | |
 | `format` | yes | `parquet` or `delta` |
 | `uri` | yes | Jinja template for the table root URI |
-| `staging_uri` | Parquet sinks | Jinja template for where the runner writes: the parameters plus `job` and `run_id`. The publisher renames `<staging>/ingest_date=<date>` into the table root ([ADR-0004](adr/0004-lake-layout-and-delta-commit.md)) |
+| `staging_uri` | Parquet sinks | Jinja template for where the runner writes: the parameters plus `job` and `run_id`. After the row check the runner renames `<staging>/ingest_date=<date>` into the table root ([ADR-0004](adr/0004-lake-layout-and-delta-commit.md)) |
 | `params` | yes | Parameters an `IngestionJob` sets under `sink.params` |
 | `partition_by` | yes | Always starts with `ingest_date` in v1 |
 | `publish` | yes | Publisher strategy: `rename_partition` (Parquet) or `delta_commit` (Delta) |

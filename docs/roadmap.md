@@ -1,6 +1,6 @@
 # Roadmap
 
-Last updated: 2026-11-02 · Current phase: **Phase 2: Connector spikes**
+Last updated: 2026-12-23 · Current phase: **Phase 2: Connector spikes**
 
 > **Where we left off (2026-10-26).** Phase 1 closed (`v0.1.0`). Phase 2 groundwork is on `main` but nothing has run in Docker yet: Flink image (builds in CI), PostgreSQL and MySQL test sources, spike jobs in `code/spikes/phase-2/`, results template in [spikes/phase-2.md](spikes/phase-2.md). CI runs on every push (green); the Deploy workflow is ready but off until the VMs exist ([ADR-0012](adr/0012-cicd-ssh-deploy.md)).
 >
@@ -18,6 +18,7 @@ Last updated: 2026-11-02 · Current phase: **Phase 2: Connector spikes**
 >    **Prototype week, in order:** (a) create the token and the Codespaces secret; (b) in data-onboarding-orchestration: its own `pipelines/jobs/` and `pipelines/connections/` (with a `.gitkeep`), Compose files and DAG factory reading them there instead of the ingestion checkout, a CI check that validates them with the schemas from here; (c) happy path in a Codespace: start the example sources, create a connection and two jobs on it in the Web UI, merge the pull requests, see two DAGs in Airflow; (d) then the runner (started 2026-11-02, see 5g); it reads the merged YAML files directly, so there is no `spec_version` and no resolved spec. Open: the job wizard lists only the working copy, so after a Codespace rebuild merged connections are not offered (point `INGESTION_PIPELINES_DIR` at an orchestration checkout, or read them through the GitHub API); `fetch` still imports `ingestion.rest_api` from this checkout; prod keeps the old `pipelines/`-only sync until Phase 6.
 > 5f. 2026-11-01: **Configuration only through GitHub** (both repositories). New secret `ORCHESTRATION_GITHUB_TOKEN`: a Codespaces user secret in non-prod (declared in both `devcontainer.json` files, so Codespaces asks for it), an Actions secret in prod (required: the prod Deploy stops without it; written to the API's environment like every setting, ADR-0013). Optional variables `ORCHESTRATION_REPOSITORY`, `ORCHESTRATION_BASE_BRANCH`. `AIRFLOW_ADMIN_PASSWORD` left this repository. The `pipelines/`-only sync moved to the orchestration repository's Deploy workflow (`deploy.sh --pipelines-only`); here the Deploy workflow is manual only. The full list of names: [infrastructure/README.md](../infrastructure/README.md#github-secrets-and-variables) and [prod/README.md](../infrastructure/prod/README.md). Not run in GitHub yet (the VMs don't exist).
 > 5g. 2026-11-02: **Runner started** (`code/runner/`, [ADR-0010](adr/0010-pyflink-runner.md)), ahead of the remaining Phase 2 spikes. The merged YAML files are the spec: the runner reads the job, its connection and the templates directly, with no `spec_version` or resolved-spec document. It asks the source for the query's columns through the Flink JVM (JDBC metadata), builds the JDBC source over `(<query>) AS q`, a Parquet sink and the `INSERT` with the audit columns, and writes to `_staging/<run_id>/` (ADR-0004). New: sink template field `staging_uri`, JobManager mounts and PyYAML, runner checks in CI. Offline tests pass (plan, type mapping, SQL); **not run on a cluster yet**. Same day: the comment and dead-code convention ([CONTRIBUTING.md](../CONTRIBUTING.md#comments-and-docstrings)) with `vulture` in CI, here and in data-onboarding-agent and data-onboarding-orchestration; docstrings added to the long functions that had none. Next: run it in the Codespace as in [code/runner/README.md](../code/runner/README.md) (this is also spikes 3-5 and 6 on the way), then ADLS (spike 8).
+> 5h. 2026-12-23: **Runs are verified and published** ([ADR-0020](adr/0020-flink-verifies-and-publishes.md)): `validate → submit → wait → verify → publish`, all through Flink. Tested in local Docker with the three databases (10M rows on PostgreSQL) and injected failures. Next: deploy both repositories, check the first publish on ADLS Gen2, the 10M-row runs on the VMs, then run records and alerts.
 > 6. When the prod VMs exist: [infrastructure/prod/README.md](../infrastructure/prod/README.md) (VM setup, GitHub secrets, `PROD_DEPLOY_ENABLED=true`), deploying data-onboarding-agent first.
 
 Each phase has a single goal, a checklist, concrete deliverables, and exit criteria. A phase is closed only when every exit criterion is met; open items move explicitly to a later phase instead of being dropped. Estimates assume one to two data engineers.
@@ -28,8 +29,8 @@ Each phase has a single goal, a checklist, concrete deliverables, and exit crite
 | [1](#phase-1-non-prod-environment-web-ui-and-airflow) | Non-prod environment, Web UI and Airflow (SQL Server) | 2–3 weeks | Done 2026-10-25 (`v0.1.0`), checks carried over to Phase 2 |
 | [2](#phase-2-connector-spikes) | Connector spikes: SQL Server, PostgreSQL, MySQL, BigQuery; then a REST API source | 1–2 weeks | **In progress** |
 | [3](#phase-3-configuration-model-and-rendering) | Configuration model, validation, rendering, CLI | 1–2 weeks | Not started |
-| [4](#phase-4-ingestion-runner) | Generic Flink ingestion runner | 2 weeks | First cut written 2026-11-02 (JDBC → Parquet staging); not run on a cluster |
-| [5](#phase-5-end-to-end-runs-through-airflow) | End-to-end runs through Airflow | 2 weeks | Not started |
+| [4](#phase-4-ingestion-runner) | Generic Flink ingestion runner | 2 weeks | JDBC → Parquet runs on a cluster (MySQL, SQL Server, PostgreSQL); joins, API sources and Delta open |
+| [5](#phase-5-end-to-end-runs-through-airflow) | End-to-end runs through Airflow | 2 weeks | Verify and publish done 2026-12-23 ([ADR-0020](adr/0020-flink-verifies-and-publishes.md)); run records and alerts open |
 | [6](#phase-6-prod-environment-and-cicd) | Prod environment and CI/CD | 1–2 weeks | CI live; deploy pipeline and prod Compose drafted ([ADR-0012](adr/0012-cicd-ssh-deploy.md)); blocked on the prod VMs |
 | [7](#phase-7-hardening-and-extensions) | Hardening and extensions | Ongoing | Not started |
 
@@ -244,7 +245,7 @@ Flink image, `docs/spikes/phase-2.md`, updated [ADR-0004](adr/0004-lake-layout-a
 - [ ] Loader of the job, its connection and the templates, and secret resolution (`env://`, later `kv://`) when the job graph is built. *Written 2026-11-02; no resolved spec (ADR-0010 update)*
 - [ ] Table mode and query mode (JDBC connector over a table or a derived table), BigQuery source. *Table mode works (plain `SELECT … FROM table`); the derived table fails on MySQL (spike 5), so query mode needs the `JdbcSource` fallback; BigQuery to do*
 - [x] Audit columns `ingest_date`, `_ingest_run_id`, `_ingested_at`
-- [ ] Parquet writer to staging (filesystem connector); written rows counted from Parquet footers by the publisher. *Writer works: `--target staging` writes `_staging/<run_id>/`, `--target final` writes the table path and replaces the partition (what Airflow uses until the publisher exists); publisher in Phase 5*
+- [x] Parquet writer to staging (filesystem connector); written rows counted by Flink ([ADR-0020](adr/0020-flink-verifies-and-publishes.md))
 - [ ] Prometheus metrics reporter
 - [x] JobManager image with Python, PyFlink and the runner; connectors and drivers in the Flink image; TaskManager image unchanged. *Prod: the runner, templates and merged `pipelines/` are mounted on the JobManager; `flink-python-jar-init` puts the jar where Airflow can upload it*
 - [ ] `ingestctl submit` against the non-prod session cluster (Flink REST)
@@ -268,12 +269,12 @@ Flink image, `docs/spikes/phase-2.md`, updated [ADR-0004](adr/0004-lake-layout-a
 
 ### Checklist
 
-- [ ] DAG tasks: preflight → render → submit → wait → verify → publish, using the `code/control-plane/` library
+- [x] DAG tasks: validate → submit → wait → verify → publish, through Flink ([ADR-0020](adr/0020-flink-verifies-and-publishes.md))
 - [ ] `wait` as a deferrable task polling the Flink REST API; `runtime.timeout` cancels the Flink job
 - [ ] A retry restarts the whole run, never a step in the middle
 - [ ] `ingest_date` from the logical date, override through `conf`; backfill through Airflow
 - [ ] Admission control: pool per connection and a pool for Flink task slots
-- [ ] Publisher: verification policies, Parquet rename + `_SUCCESS`, Delta commit, staging cleanup
+- [ ] Publisher: verification policies, Parquet rename + `_SUCCESS`, staging cleanup *(done 2026-12-23)*; Delta commit
 - [ ] `publish` emits an Airflow Asset for the table root URI; a sample downstream DAG schedules on it
 - [ ] Platform `runs` and `run_events` tables with migrations; run history in the UI (state, counts, duration, errors, links)
 - [ ] `ingestctl run <job> --wait` through Airflow

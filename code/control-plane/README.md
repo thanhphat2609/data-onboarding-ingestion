@@ -18,7 +18,7 @@ The Web UI runs in the browser. It can't read or write files in the repository, 
 
 The YAML files are the only storage: no database tables for connections or jobs, and the only place they live is the orchestration repository. The API and Airflow never talk to each other; they share the schemas in `code/templates/` and those files.
 
-Later phases add to the same library: preflight and the renderer (Phase 3, with `ingestctl`), and the publisher used by the DAG tasks (Phase 5).
+Later phases add to the same library: preflight and the renderer (Phase 3, with `ingestctl`). Counting, verifying and publishing a run are not part of it: Flink does them ([ADR-0020](../../docs/adr/0020-flink-verifies-and-publishes.md)).
 
 ## Layout
 

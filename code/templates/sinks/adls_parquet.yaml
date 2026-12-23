@@ -3,9 +3,8 @@ name: adls_parquet
 version: 1
 format: parquet
 uri: "abfss://{{ container }}@{{ storage_account }}.dfs.core.windows.net/parquet/{{ path }}"
-# Where the runner writes; Airflow verifies the row count there and renames <staging>/ingest_date=<date> into the table
-# path (ADR-0020). The job name keeps runs apart: Airflow gives DAGs with the same schedule the same run id.
-# `--target final` writes `uri` directly instead, replacing the partition (ADR-0019).
+# Where the runner writes. Once Airflow has verified the row count, the runner renames <staging>/ingest_date=<date>
+# into the table path (ADR-0020). The job name keeps runs apart: Airflow gives DAGs with the same schedule the same run id.
 staging_uri: "abfss://{{ container }}@{{ storage_account }}.dfs.core.windows.net/_staging/{{ job }}/{{ run_id }}"
 
 params:

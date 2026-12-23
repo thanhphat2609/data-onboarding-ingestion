@@ -1,7 +1,7 @@
-"""Live access to sources: "Test connection", the query preview and a run's expected rows.
+"""Live access to sources for "Test connection" and the query preview: one client class per source template.
 
-One client class per source template; ``client_for`` picks the client of a connection's template. The data itself never
-goes through here: Flink reads the source.
+``client_for`` picks the client of a connection's template. The run itself never goes through here: Flink reads the
+source (Phase 4).
 """
 
 from __future__ import annotations

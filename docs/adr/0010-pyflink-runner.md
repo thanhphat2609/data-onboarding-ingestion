@@ -2,6 +2,7 @@
 
 - Status: Proposed (pending Phase 2 spikes)
 - Date: 2026-10-22
+- Amended by: [ADR-0020](0020-flink-verifies-and-publishes.md)
 
 ## Context
 

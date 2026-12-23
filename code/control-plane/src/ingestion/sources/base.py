@@ -1,8 +1,7 @@
 """What every source client shares: the errors, the result types, the protocol and the small helpers.
 
-Used for "Test connection" and the query preview (API), and for the expected rows of a run (Airflow, ADR-0020). The data
-itself never goes through here: Flink reads the source. The clients open short, read-only sessions with a login timeout
-and a query timeout.
+Live access to sources is for "Test connection" and the query preview only. The run itself never goes through here:
+Flink reads the source (Phase 4). The clients open short, read-only sessions with a login timeout and a query timeout.
 """
 
 from __future__ import annotations
@@ -50,10 +49,6 @@ class SourceClient(Protocol):
         """First rows and column types of the query."""
         ...
 
-    def count(self, query: str, timeout_s: int) -> int:
-        """How many rows the query returns now; SourceError when it takes longer than ``timeout_s``."""
-        ...
-
 
 def json_value(value: Any) -> Any:
     """Makes a database value JSON-safe without losing precision (decimals and big integers become text)."""
@@ -83,13 +78,6 @@ def resolve_password(params: dict[str, Any]) -> str:
         return resolve(str(params["password"]))
     except SecretError as error:
         raise SourceError(f"password: {error}") from None
-
-
-def count_statement(template: Template, query: str) -> str:
-    """The template's count snippet around the query: one row, one number."""
-    prefix, body = split_for_wrapping(query, str(template.body["dialect"]))
-    outer = render(template.body["preflight"]["count"], {"query": body})
-    return f"{prefix} {outer}" if prefix else outer
 
 
 def preview_statement(template: Template, query: str) -> tuple[str, str]:

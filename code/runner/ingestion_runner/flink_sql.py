@@ -94,7 +94,7 @@ def source_ddl(plan: Plan, columns: list[Column], bounds: tuple[str, str] | None
 
 def sink_ddl(plan: Plan, columns: list[Column]) -> str:
     """``CREATE TABLE dst``: Parquet in the run's staging location, by ``ingest_date``, with the audit columns."""
-    audit = "ingest_date STRING, _ingest_run_id STRING, _ingested_at TIMESTAMP(3)"
+    audit = "_ingest_run_id STRING, _ingested_at TIMESTAMP(3), ingest_date STRING"
     sink: dict[str, object] = {
         "connector": "filesystem",
         "path": plan.staging_uri,
@@ -107,9 +107,9 @@ def sink_ddl(plan: Plan, columns: list[Column]) -> str:
 def insert_sql(plan: Plan, columns: list[Column]) -> str:
     """The ``INSERT`` from ``src`` into ``dst``; the audit values are literals, so the TaskManagers run no Python."""
     names = ", ".join(quote(column.name) for column in columns)
-    audit = f"'{plan.ingest_date}', '{plan.run_id}', CAST('{plan.ingested_at}' AS TIMESTAMP(3))"
-    verb = "INSERT OVERWRITE" if plan.overwrite else "INSERT INTO"
-    return f"{verb} dst SELECT {names}, {audit} FROM src"
+    audit = f"'{plan.run_id}', CAST('{plan.ingested_at}' AS TIMESTAMP(3))"
+    # A static partition: with a dynamic one Flink sorts the whole table by ingest_date before writing it.
+    return f"INSERT INTO dst PARTITION (ingest_date = '{plan.ingest_date}') SELECT {names}, {audit} FROM src"
 
 
 def _columns(columns: list[Column]) -> str:

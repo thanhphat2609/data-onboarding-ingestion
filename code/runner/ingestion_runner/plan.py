@@ -30,19 +30,20 @@ class Plan:
     run_id: str
     ingest_date: str
     ingested_at: str  # UTC, "YYYY-MM-DD HH:MM:SS.mmm"
-    dialect: str  # postgres, mysql, sqlserver
+    dialect: str  # the source template's: postgres, mysql, tsql
     driver: str
     jdbc_url: str
     username: str
     password: str = field(repr=False)
     query: str
+    count_sql: str | None  # None: verify.row_count is skip
     fetch_size: int
     partition_column: str | None
     partition_num: int
     parallelism: int | None
     compression: str
-    staging_uri: str  # where the run writes: _staging/<run_id> (staging) or the table path (final)
-    overwrite: bool = False  # final target: INSERT OVERWRITE replaces the ingest_date partition, so a rerun is safe
+    staging_uri: str  # where the run writes: _staging/<job>/<run_id>
+    table_uri: str  # where the publish step moves it
 
 
 def render(text: str, values: dict[str, Any]) -> str:
@@ -108,7 +109,6 @@ def build_plan(
     ingest_date: str,
     output_root: str | None = None,
     now: dt.datetime | None = None,
-    target: str = "staging",
 ) -> Plan:
     """Reads the job, its connection and the templates; resolves the password from its ``env://`` reference.
 
@@ -137,21 +137,15 @@ def build_plan(
     if read.get("snapshot_column"):
         raise SpecError("source.read.snapshot_column is not supported by the runner yet")
 
-    if target not in ("staging", "final"):
-        raise SpecError(f'target "{target}" must be staging or final')
-    if target == "final":
-        # Straight to the table path; the partition is replaced, not appended to (no publish step yet, ADR-0004).
-        root = (
-            f"{output_root.rstrip('/')}/parquet/{sink_params['path']}"
-            if output_root
-            else render(sink["uri"], sink_params)
-        )
-        staging_uri = root
-    elif output_root:
-        staging_uri = f"{output_root.rstrip('/')}/_staging/{run_id}"
+    if output_root:
+        table_uri = f"{output_root.rstrip('/')}/parquet/{sink_params['path']}"
+        staging_uri = f"{output_root.rstrip('/')}/_staging/{job['name']}/{run_id}"
     else:
-        staging_uri = render(sink["staging_uri"], {**sink_params, "run_id": run_id})
+        table_uri = render(sink["uri"], sink_params)
+        staging_uri = render(sink["staging_uri"], {**sink_params, "job": job["name"], "run_id": run_id})
 
+    query = job["source"]["query"].strip().rstrip(";").rstrip()
+    skip_count = (job.get("verify") or {}).get("row_count") == "skip"
     moment = now or dt.datetime.now(dt.UTC)
     partition_column = read.get("partition_column") or None
     return Plan(
@@ -164,12 +158,13 @@ def build_plan(
         jdbc_url=render(source["url"], connection_params),
         username=str(connection_params["username"]),
         password=resolve_secret(str(connection_params["password"])),
-        query=job["source"]["query"].strip().rstrip(";").rstrip(),
+        query=query,
+        count_sql=None if skip_count else render(source["preflight"]["count"], {"query": query}),
         fetch_size=int(read["fetch_size"]),
         partition_column=partition_column,
         partition_num=int(read["partition_num"]) if partition_column else 1,
         parallelism=(job.get("runtime") or {}).get("parallelism"),
         compression=str(sink_params["compression"]).upper(),
         staging_uri=staging_uri,
-        overwrite=target == "final",
+        table_uri=table_uri,
     )

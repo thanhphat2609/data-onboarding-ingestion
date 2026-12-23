@@ -46,7 +46,6 @@ Describes a source **type**. Adding a new database of an existing type does not 
 | `preflight` | jdbc, bigquery | Dialect-specific SQL templates: `preview`, `count`, `bounds`. `{{ query }}` is an AST-rewritten query, never raw user text |
 | `type_mapping` | jdbc, bigquery | Source type → Flink SQL type |
 | `unsupported_types` | no | Types rejected at preflight with a `CAST` suggestion |
-| `runtime_env` | no | Environment variables the runner needs (mapped from secrets) |
 
 ### `code/templates/sources/sqlserver.yaml`
 
@@ -101,10 +100,6 @@ type_mapping:
   varbinary: BYTES
 
 unsupported_types: [sql_variant, hierarchyid, geography, geometry, xml, datetimeoffset]
-
-runtime_env:
-  SRC_USERNAME: "{{ username }}"
-  SRC_PASSWORD: "{{ password }}"
 ```
 
 ### `code/templates/sources/postgresql.yaml` (differences)
@@ -235,7 +230,7 @@ source:
 | `name`, `version` | yes | |
 | `format` | yes | `parquet` or `delta` |
 | `uri` | yes | Jinja template for the table root URI |
-| `staging_uri` | Parquet sinks | Jinja template for where the runner writes: the parameters plus `run_id`. The publisher renames `<staging>/ingest_date=<date>` into the table root ([ADR-0004](adr/0004-lake-layout-and-delta-commit.md)) |
+| `staging_uri` | Parquet sinks | Jinja template for where the runner writes: the parameters plus `job` and `run_id`. After the row check the runner renames `<staging>/ingest_date=<date>` into the table root ([ADR-0004](adr/0004-lake-layout-and-delta-commit.md)) |
 | `params` | yes | Parameters an `IngestionJob` sets under `sink.params` |
 | `partition_by` | yes | Always starts with `ingest_date` in v1 |
 | `publish` | yes | Publisher strategy: `rename_partition` (Parquet) or `delta_commit` (Delta) |
@@ -248,7 +243,7 @@ name: adls_parquet
 version: 1
 format: parquet
 uri: "abfss://{{ container }}@{{ storage_account }}.dfs.core.windows.net/parquet/{{ path }}"
-staging_uri: "abfss://{{ container }}@{{ storage_account }}.dfs.core.windows.net/_staging/{{ run_id }}"
+staging_uri: "abfss://{{ container }}@{{ storage_account }}.dfs.core.windows.net/_staging/{{ job }}/{{ run_id }}"
 
 params:
   storage_account:     { type: string, required: true }

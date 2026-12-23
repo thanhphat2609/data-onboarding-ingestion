@@ -2,6 +2,7 @@
 
 - Status: Proposed (Delta strategy pending Phase 2 spike)
 - Date: 2026-10-21
+- Amended by: [ADR-0020](0020-flink-verifies-and-publishes.md)
 
 ## Context
 

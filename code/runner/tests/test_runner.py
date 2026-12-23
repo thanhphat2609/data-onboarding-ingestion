@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from ingestion_runner import types
+from ingestion_runner import jdbc_meta, types
 from ingestion_runner.flink_sql import Column, check_columns, insert_sql, single_table, sink_ddl, source_ddl
 from ingestion_runner.plan import SpecError, build_plan, render
 
@@ -76,7 +76,9 @@ def test_plan_reads_job_connection_and_templates(pipelines: Path, monkeypatch: p
     assert plan.query == "SELECT order_id, customer_id FROM orders"
     assert (plan.fetch_size, plan.partition_column, plan.partition_num, plan.parallelism) == (10000, "order_id", 4, 2)
     assert plan.compression == "SNAPPY"
-    assert plan.staging_uri == "abfss://raw@acct.dfs.core.windows.net/_staging/run-1"
+    assert plan.staging_uri == "abfss://raw@acct.dfs.core.windows.net/_staging/shop-orders-daily/run-1"
+    assert plan.table_uri == "abfss://raw@acct.dfs.core.windows.net/parquet/shop/shop/orders"
+    assert plan.count_sql == "SELECT COUNT(*) FROM (SELECT order_id, customer_id FROM orders) AS q"
     assert plan.ingested_at == "2026-11-02 02:00:05.123"
     assert "s3cret" not in repr(plan)
 
@@ -84,7 +86,7 @@ def test_plan_reads_job_connection_and_templates(pipelines: Path, monkeypatch: p
 def test_output_root_replaces_the_storage_root(pipelines: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SHOP_MYSQL_RO_PASSWORD", "x")
     plan = plan_for(pipelines, output_root="file:///opt/ingestion/spike-out/")
-    assert plan.staging_uri == "file:///opt/ingestion/spike-out/_staging/run-1"
+    assert plan.staging_uri == "file:///opt/ingestion/spike-out/_staging/shop-orders-daily/run-1"
 
 
 def test_missing_password_variable_names_the_variable(pipelines: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -150,12 +152,12 @@ def test_sql_statements(pipelines: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     assert "scan.partition" not in source_ddl(plan, columns, None)
 
     sink = sink_ddl(plan, columns)
-    assert "ingest_date STRING, _ingest_run_id STRING, _ingested_at TIMESTAMP(3)) PARTITIONED BY (ingest_date)" in sink
-    assert "'path' = 'abfss://raw@acct.dfs.core.windows.net/_staging/run-1'" in sink
+    assert "_ingest_run_id STRING, _ingested_at TIMESTAMP(3), ingest_date STRING) PARTITIONED BY (ingest_date)" in sink
+    assert "'path' = 'abfss://raw@acct.dfs.core.windows.net/_staging/shop-orders-daily/run-1'" in sink
     assert "'parquet.compression' = 'SNAPPY'" in sink
 
     assert insert_sql(plan, columns) == (
-        "INSERT INTO dst SELECT `order_id`, `customer_id`, '2026-11-02', 'run-1', "
+        "INSERT INTO dst PARTITION (ingest_date = '2026-11-02') SELECT `order_id`, `customer_id`, 'run-1', "
         "CAST('2026-11-02 02:00:05.123' AS TIMESTAMP(3)) FROM src"
     )
 
@@ -163,7 +165,7 @@ def test_sql_statements(pipelines: Path, monkeypatch: pytest.MonkeyPatch) -> Non
 def test_single_table_queries_give_the_table_to_the_connector() -> None:
     assert single_table("SELECT a, b FROM orders", "postgres") == "orders"
     assert single_table("select * from `shop`.`customers`", "mysql") == "customers"  # the database is in the URL
-    assert single_table("SELECT a\n  FROM dbo.customers", "sqlserver") == "dbo.customers"
+    assert single_table("SELECT a\n  FROM dbo.customers", "tsql") == "dbo.customers"
     assert single_table('SELECT "a" FROM "sales"."orders"', "postgres") == "sales.orders"
 
 
@@ -183,19 +185,32 @@ def test_other_queries_say_what_is_supported(query: str) -> None:
         single_table(query, "postgres")
 
 
-def test_final_target_writes_to_the_table_path_and_overwrites_the_partition(
+def test_every_jdbc_dialect_of_the_templates_can_quote_the_partition_column() -> None:
+    """A SQL Server job with a partition_column failed with KeyError('tsql')."""
+    templates = [yaml.safe_load(path.read_text(encoding="utf-8")) for path in (TEMPLATES / "sources").glob("*.yaml")]
+    dialects = {template["dialect"] for template in templates if template["connector"] == "jdbc"}
+    assert dialects == set(jdbc_meta.QUOTES)
+
+
+def test_two_jobs_with_the_same_run_id_do_not_share_a_staging_folder(
     pipelines: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("SHOP_MYSQL_RO_PASSWORD", "x")
-    columns = [Column("order_id", "BIGINT")]
+    first = pipelines / "jobs" / "shop-orders-daily.yaml"
+    other = {**yaml.safe_load(first.read_text(encoding="utf-8")), "name": "shop-refunds-daily"}
+    second = write(pipelines / "jobs" / "shop-refunds-daily.yaml", other)
 
-    final = plan_for(pipelines, target="final")
-    assert final.staging_uri == "abfss://raw@acct.dfs.core.windows.net/parquet/shop/shop/orders"
-    assert insert_sql(final, columns).startswith("INSERT OVERWRITE dst SELECT")
+    uris = [
+        build_plan(job, pipelines / "connections", TEMPLATES, "scheduled__2026-11-02", "2026-11-02").staging_uri
+        for job in (first, second)
+    ]
+    assert len(set(uris)) == 2
 
-    staged = plan_for(pipelines)
-    assert staged.staging_uri.endswith("/_staging/run-1")
-    assert insert_sql(staged, columns).startswith("INSERT INTO dst SELECT")
 
-    with pytest.raises(SpecError, match="staging or final"):
-        plan_for(pipelines, target="elsewhere")
+def test_a_job_that_skips_the_row_check_is_not_counted(pipelines: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SHOP_MYSQL_RO_PASSWORD", "x")
+    path = pipelines / "jobs" / "shop-orders-daily.yaml"
+    write(path, {**yaml.safe_load(path.read_text(encoding="utf-8")), "verify": {"row_count": "skip"}})
+    plan = plan_for(pipelines)
+    assert plan.count_sql is None
+    assert jdbc_meta.count(plan) is None

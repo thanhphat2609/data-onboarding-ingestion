@@ -128,7 +128,6 @@ services:
       - path: sources.env
         required: false
     volumes:
-      - runs:/opt/ingestion/runs:ro
       - flink-examples:/opt/flink/examples
       # The runner (ADR-0010) reads the merged job and connection files of the orchestration checkout, and the templates.
       - ../../../code/runner:/opt/runner:ro
@@ -152,8 +151,6 @@ networks:
 volumes:
   redpanda-data:
   api-pipelines:
-  # Airflow mounts these two by name.
-  runs:
-    name: ingestion-runs
+  # Airflow mounts it by name.
   flink-examples:
     name: ingestion-flink-examples

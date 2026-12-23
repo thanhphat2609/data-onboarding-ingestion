@@ -163,8 +163,3 @@ export const mockApi: IngestionApi = {
     return delay(preview, 600)
   },
 }
-
-export function resetMockState() {
-  state = seed()
-  save()
-}
